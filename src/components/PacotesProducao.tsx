@@ -117,6 +117,40 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     toast.success('Dia fechado ✅ e lançado na Produção do mês')
   }
 
+  // Re-sincroniza o LANÇAMENTO (production_records) de um dia com os pacotes salvos.
+  // Roda automaticamente após salvar/editar/excluir pacotes de um dia JÁ FECHADO,
+  // para o Relatório/Produção-mês sempre bater com os pacotes — sem precisar refechar.
+  async function sincronizarLancamento(diaAlvo:string) {
+    const cid = profile?.company_id||null
+    const CONV = 1.4
+    try {
+      // só sincroniza dias já fechados (dias abertos entram ao Fechar dia)
+      const { data: cabDia } = await supabase.from('producao_dia')
+        .select('tanque_m3,sobra_m3,madeira,fechado').eq('dia',diaAlvo).maybeSingle()
+      if (!cabDia?.fechado) return
+      const { data: pks } = await supabase.from('producao_pacotes')
+        .select('volume_m3').eq('dia',diaAlvo)
+      const produzido = (pks||[]).reduce((s:number,p:any)=>s+(+p.volume_m3||0),0)
+      const tanqueLiquido = (+cabDia.tanque_m3||0) - (+cabDia.sobra_m3||0)
+      // recria o lançamento do dia
+      let delQ = supabase.from('production_records').delete().eq('prod_date', diaAlvo)
+      if (cid) delQ = delQ.eq('company_id', cid)
+      await delQ
+      if (produzido > 0 || tanqueLiquido > 0) {
+        await supabase.from('production_records').insert({
+          company_id: cid, prod_date: diaAlvo, wood_class: cabDia.madeira||null,
+          tank_m3: tanqueLiquido, tank_tons: tanqueLiquido / CONV,
+          produced_m3: produzido,
+          yield_pct: produzido > 0 ? tanqueLiquido / produzido : null,
+          notes: `Sincronizado dos pacotes (${(pks||[]).length} pacote(s))`,
+          created_by: profile?.display_name||'',
+        })
+      }
+      const mes = (diaAlvo||'').slice(0,7)
+      if (mes) await supabase.rpc('fn_refechar_cascata', { p_mes_inicial: mes, p_company_id: cid })
+    } catch (e) { /* silencioso — não bloqueia o salvamento do pacote */ }
+  }
+
   async function reabrirDiaNasGrades(diaAlvo:string) {
     setDia(diaAlvo)
     const { data: pk } = await supabase.from('producao_pacotes').select('*').eq('dia',diaAlvo)
@@ -168,7 +202,8 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     }).eq('id', editPacote.id)
     if (error) { toast.error('Erro: '+error.message); return }
     toast.success('Pacote corrigido ✅')
-    setEditPacote(null); loadDia()
+    setEditPacote(null); await loadDia()
+    await sincronizarLancamento(dia)   // atualiza o Relatório/Produção-mês automaticamente
   }
 
   async function loadDia() {
@@ -286,6 +321,7 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
       if (error) throw error
       toast.success(`${salvos?.length||validas.length} ${cat} ${temSalvos?'regravado(s)':'lançado(s)'} ✅`)
       await loadDia()   // recarrega e repreenche a grade com o que ficou salvo
+      await sincronizarLancamento(dia)   // atualiza o Relatório/Produção-mês automaticamente
       if (imprimir && salvos) salvos.forEach((p:any)=>imprimirEtiqueta(p))
     } catch(e:any){ toast.error('Erro: '+e.message) }
     finally { setSaving('') }
@@ -295,7 +331,8 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     if (!await confirm(`Excluir o pacote #${numero}?`)) return
     const { error } = await supabase.from('producao_pacotes').delete().eq('id',id)
     if (error) { toast.error('Erro: '+error.message); return }
-    toast.success('Excluído'); loadDia()
+    toast.success('Excluído'); await loadDia()
+    await sincronizarLancamento(dia)   // atualiza o Relatório/Produção-mês automaticamente
   }
 
   function imprimirEtiqueta(p:any) {
