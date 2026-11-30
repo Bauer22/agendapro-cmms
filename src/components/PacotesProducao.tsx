@@ -468,7 +468,7 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
                   </div>
                   <div style={{textAlign:'center'}}>
                     <div style={{fontSize:'8px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Renda</div>
-                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--pu)'}}>{h._renda ? (h._renda*100).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%' : '—'}</div>
+                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--pu)'}}>{h._renda ? h._renda.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—'}</div>
                   </div>
                 </div>
                 <div className="flex gap-1.5">
