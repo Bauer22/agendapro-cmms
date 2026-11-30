@@ -175,7 +175,27 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     if (c.data) { setCab({ madeira:c.data.madeira||'', tanque_m3:c.data.tanque_m3??'', sobra_m3:c.data.sobra_m3??'' }); setFechado(!!c.data.fechado) }
     else { setCab({ madeira:'', tanque_m3:'', sobra_m3:'' }); setFechado(false) }
     setPacotes(p.data||[])
+    // preenche as grades de lançamento com os pacotes já salvos do dia,
+    // para que ao reabrir/trocar de dia apareça a MESMA tela de lançamento (grade editável)
+    preencherGrades(p.data||[])
     setLoading(false)
+  }
+
+  // monta as grades (capa/capinha/retalho/aproveitamento) a partir dos pacotes salvos
+  function preencherGrades(lista:any[]) {
+    const g:Record<string,any[]> = { capa:[], capinha:[], retalho:[], aproveitamento:[] }
+    // ordem crescente de número (ordem de lançamento), igual à tela de lançar
+    ;[...(lista||[])].sort((a,b)=>(a.numero||0)-(b.numero||0)).forEach((pk:any)=>{
+      const cat = pk.categoria
+      if (!g[cat]) g[cat]=[]
+      g[cat].push({
+        espessura: usaFolhas(cat) ? String(((pk.espessura||0)*1000)) : '',
+        comprimento: String(pk.comprimento??''), largura: String(pk.largura??''),
+        folhas: usaFolhas(cat) ? String(pk.folhas??'') : '', altura: usaFolhas(cat) ? '' : String(pk.altura??''),
+        _id: pk.id, _numero: pk.numero,   // referência ao pacote salvo
+      })
+    })
+    setGrades(g)
   }
 
   async function salvarCabecalho() {
@@ -237,16 +257,30 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     const arr = grades[cat]||[]
     const validas = arr.filter(l=> volLinha(cat, l) > 0)
     if (validas.length===0) { toast.error('Preencha ao menos uma linha completa'); return }
+    // a grade já contém pacotes salvos deste dia? (reabriu o dia pra editar)
+    const temSalvos = arr.some(l=> l._id)
+    if (temSalvos) {
+      const ok = await confirm(`Este dia já tem ${cat} lançado. Salvar vai REGRAVAR a grade inteira (substitui os pacotes de ${cat} deste dia). Continuar?`)
+      if (!ok) return
+    }
     setSaving(cat)
     try {
+      // se a grade veio de um dia reaberto, apaga os pacotes antigos DESSA categoria/dia
+      // (evita duplicar) e regrava a grade inteira
+      if (temSalvos) {
+        const cid = profile?.company_id||null
+        let delQ = supabase.from('producao_pacotes').delete().eq('dia',dia).eq('categoria',cat)
+        if (cid) delQ = delQ.eq('company_id', cid)
+        const { error: delErr } = await delQ
+        if (delErr) throw delErr
+      }
       // numera todas a partir da base (1 consulta) e insere TODAS de uma vez (1 insert)
       const base = await proximoNumeroBase()
       const objs = validas.map((l,i)=> objPacote(cat, l, base + i))
       const { data: salvos, error } = await supabase.from('producao_pacotes').insert(objs).select()
       if (error) throw error
-      toast.success(`${salvos?.length||validas.length} ${cat} lançado(s) ✅`)
-      setGrades(g=>({...g, [cat]: []}))   // limpa a grade da categoria
-      await loadDia()
+      toast.success(`${salvos?.length||validas.length} ${cat} ${temSalvos?'regravado(s)':'lançado(s)'} ✅`)
+      await loadDia()   // recarrega e repreenche a grade com o que ficou salvo
       if (imprimir && salvos) salvos.forEach((p:any)=>imprimirEtiqueta(p))
     } catch(e:any){ toast.error('Erro: '+e.message) }
     finally { setSaving('') }
