@@ -249,6 +249,7 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     const { error } = await supabase.from('producao_dia').upsert(obj, { onConflict:'company_id,dia' })
     if (error) { toast.error('Erro: '+error.message); return }
     toast.success('Cabeçalho do dia salvo ✅')
+    await sincronizarLancamento(dia)   // se o dia já está fechado, atualiza tanque/renda no Relatório
   }
 
   const linhaVazia = ()=>({ espessura:'', comprimento:'', largura:'', folhas:'', altura:'' })
