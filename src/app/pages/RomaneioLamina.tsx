@@ -155,10 +155,19 @@ export default function RomaneioLamina({ profile }: Props) {
       }))
       if (rows.length>0) await supabase.from('romaneios_lamina_itens').insert(rows)
 
+      // busca o produto "Lâmina" cadastrado, para vincular product_id na venda
+      // (sem product_id a venda some do relatório quando filtrado por produto)
+      const { data: prodLamina } = await supabase.from('products')
+        .select('id,name').ilike('name','%lâmina%').eq('active', true)
+        .order('name').limit(1).maybeSingle()
+      const prodLaminaId   = prodLamina?.id || null
+      const prodLaminaNome = prodLamina?.name || 'LÂMINAS'
+
       // venda: uma só, total somado
       if (editId && editSaleId) {
         await supabase.from('sales_orders').update({
           sale_date: cab.data, client_id: cab.cliente_id, client_name: cli.nome_razao,
+          product_id: prodLaminaId, product_name: prodLaminaNome,
           volume_m3: cargaTotal, plate: (cab.placa||'').toUpperCase()||'—', driver: cab.motorista||'—',
           notes: `Romaneio lâmina #${numero} · lâmina ${n3(totalLamina)} + retalho ${n3(totalRetalho)} m³`,
           updated_by: profile?.display_name,
@@ -166,7 +175,8 @@ export default function RomaneioLamina({ profile }: Props) {
       } else if (!editId) {
         const { data: venda } = await supabase.from('sales_orders').insert({
           sale_date: cab.data, client_id: cab.cliente_id, client_name: cli.nome_razao,
-          product_name: 'LÂMINA', volume_m3: cargaTotal, plate: (cab.placa||'').toUpperCase()||'—',
+          product_id: prodLaminaId, product_name: prodLaminaNome,
+          volume_m3: cargaTotal, plate: (cab.placa||'').toUpperCase()||'—',
           driver: cab.motorista||'—', status:'active', romaneio_num: numero,
           notes: `Romaneio lâmina #${numero} · lâmina ${n3(totalLamina)} + retalho ${n3(totalRetalho)} m³`,
           created_by: profile?.display_name||'', created_by_id: profile?.id||null, company_id: cid,
