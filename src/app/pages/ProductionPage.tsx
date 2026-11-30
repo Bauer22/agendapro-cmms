@@ -34,6 +34,11 @@ export default function ProductionPage({ profile, can }: Props) {
   const { confirm, dialog } = useConfirm()
 
   useEffect(() => { load() }, [])
+  // recarrega os dados ao entrar nas abas que dependem do production_records
+  // (ex.: depois de editar pacotes na aba Pacotes, o Relatório/Lançamentos reflete na hora)
+  useEffect(() => {
+    if (tab==='relatorio' || tab==='lancamentos' || tab==='estoque') load()
+  }, [tab])
 
   async function load() {
     setLoading(true)
