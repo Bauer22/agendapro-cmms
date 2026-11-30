@@ -64,7 +64,12 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
       const { data: pk } = await supabase.from('producao_pacotes').select('dia,volume_m3').in('dia', dias)
       ;(pk||[]).forEach((p:any)=>{ const r = resumo[p.dia]||{qtd:0,m3:0}; r.qtd++; r.m3+=(+p.volume_m3||0); resumo[p.dia]=r })
     }
-    setHistorico((data||[]).map((d:any)=>({ ...d, _qtd: resumo[d.dia]?.qtd||0, _m3: resumo[d.dia]?.m3||0 })))
+    setHistorico((data||[]).map((d:any)=>{
+      const prod = resumo[d.dia]?.m3||0                             // total produzido (soma dos pacotes)
+      const tanqueLiq = (+d.tanque_m3||0) - (+d.sobra_m3||0)        // tanque laminado (tanque - sobra)
+      const renda = prod > 0 ? (tanqueLiq / prod) : 0               // rendimento do dia (tanque ÷ produzido)
+      return { ...d, _qtd: resumo[d.dia]?.qtd||0, _m3: prod, _tanque: tanqueLiq, _renda: renda }
+    }))
   }
 
   async function fecharDia() {
@@ -452,8 +457,19 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
                   {h.fechado && <span style={{fontSize:'9px',color:'var(--gn)',marginLeft:'6px'}}>✓ fechado</span>}
                   <div style={{color:'var(--t2)',fontSize:'11px'}}>{h.madeira?`Madeira ${h.madeira} · `:''}{h._qtd} pacote(s)</div>
                 </div>
-                <div style={{textAlign:'right',fontSize:'11px',color:'var(--t2)'}}>
-                  <b style={{color:'var(--gn)'}}>{m3fmt(h._m3)} m³</b>
+                <div style={{display:'flex',gap:'18px',alignItems:'center',flexWrap:'wrap',justifyContent:'flex-end'}}>
+                  <div style={{textAlign:'center'}}>
+                    <div style={{fontSize:'8px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Tanque</div>
+                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--cy)'}}>{m3fmt(h._tanque)} m³</div>
+                  </div>
+                  <div style={{textAlign:'center'}}>
+                    <div style={{fontSize:'8px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Produzido</div>
+                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--gn)'}}>{m3fmt(h._m3)} m³</div>
+                  </div>
+                  <div style={{textAlign:'center'}}>
+                    <div style={{fontSize:'8px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Renda</div>
+                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--pu)'}}>{h._renda ? (h._renda*100).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%' : '—'}</div>
+                  </div>
                 </div>
                 <div className="flex gap-1.5">
                   <Btn onClick={()=>{ setDia(h.dia); setAba('lancamento') }} size="sm" variant="secondary">👁️ Abrir / Imprimir</Btn>
