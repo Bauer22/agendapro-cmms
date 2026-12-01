@@ -623,10 +623,29 @@ export default function SalesPage({ profile, can }: Props) {
       y = (doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY + 10 : y + 10;
       if (y > 240) { doc.addPage(); y = 20; }
       try {
-        // se o relatório foi filtrado por um cliente, mostra só esse parceiro
+        // Filtro da conta corrente:
+        //  - se filtrou por CLIENTE, mostra só esse parceiro;
+        //  - se filtrou por PRODUTO e/ou período, mostra só os parceiros que
+        //    aparecem nas vendas filtradas (quem comprou aquele produto no período);
+        //  - sem nenhum filtro, mostra todos.
         var nomeFiltro = nomeCliVen ? String(nomeCliVen).trim().toUpperCase() : null;
+        var temFiltroRel = !!(rCli || rProd || rFrom || rTo);
+        var nomesVendas:Record<string,boolean> = {};
+        if (temFiltroRel) {
+          rep.forEach(function(o:any){
+            var n = String(o.client_name||'').trim().toUpperCase();
+            if (n) nomesVendas[n] = true;
+          });
+        }
         var saldosCC = (saldos || []).filter(function(s:any){
-          if (nomeFiltro && String(s.parceiro||'').toUpperCase() !== nomeFiltro) return false;
+          var pnome = String(s.parceiro||'').trim().toUpperCase();
+          if (nomeFiltro) {
+            // filtro explícito por cliente: só ele
+            if (pnome !== nomeFiltro) return false;
+          } else if (temFiltroRel) {
+            // filtrou por produto/período: só quem está nas vendas filtradas
+            if (!nomesVendas[pnome]) return false;
+          }
           return (Number(s.total_vendas)||0) !== 0
               || (Number(s.total_compras)||0) !== 0
               || (Number(s.frete_devido)||0) !== 0
