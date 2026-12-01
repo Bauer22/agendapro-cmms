@@ -599,7 +599,8 @@ export default function SalesPage({ profile, can }: Props) {
         theme:'striped', headStyles:{fillColor:[30,58,110]}, styles:{fontSize:7},
       })
       y = (doc as any).lastAutoTable.finalY + 8; var motMap = {}; rep.forEach(function(o){ var k = o.driver || 'Nao informado'; if(!motMap[k]) motMap[k]={cargas:0,tons:0,m3:0}; motMap[k].cargas++; motMap[k].tons += parseFloat(o.weight_tons)||0; motMap[k].m3 += parseFloat(o.volume_m3)||0; }); var motRows = Object.keys(motMap).map(function(k){ var d=motMap[k]; return [k, String(d.cargas), d.tons.toFixed(3), d.m3.toFixed(2), (d.cargas>0?(d.tons/d.cargas):0).toFixed(2)]; }).sort(function(a,b){return parseFloat(b[2])-parseFloat(a[2]);}); if(motRows.length>0){ autoTable(doc, { startY: y, head: [['Motorista','Viagens','Toneladas','m3','Media t/viagem']], body: motRows, theme:'grid', headStyles:{fillColor:[34,197,94]}, styles:{fontSize:8} }); }
-      // -- Conta Corrente: recebimentos do periodo + saldo real --
+      // -- Conta Corrente + Recebimentos: SÓ quando filtrado por um parceiro (cliente) --
+      if (rCli) {
       var nomeCliVen = rCli ? (clients.find(function(x){return x.id===rCli;})||{}).name : null;
       var qRecVen = supabase.from('client_payments').select('*').order('payment_date',{ascending:false});
       if (nomeCliVen) qRecVen = qRecVen.ilike('client_name', nomeCliVen);
@@ -682,6 +683,7 @@ export default function SalesPage({ profile, can }: Props) {
           doc.text('Sem movimentacao de conta corrente.', 12, y + 6); y += 12;
         }
       } catch(e){ /* conta corrente é opcional no relatório */ }
+      } // fim do if (rCli) — conta corrente/recebimentos só com parceiro filtrado
 
       doc.save(`vendas_${td()}.pdf`)
       toast.success('PDF gerado ✅')
