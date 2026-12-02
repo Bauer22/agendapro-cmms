@@ -16,6 +16,9 @@ function maskPlate(v: string) {
   return v
 }
 
+// trata vírgula decimal: "1,5" -> 1.5 (parseFloat puro cortaria em 1)
+function num(v: any): number { return parseFloat(String(v ?? '').replace(',', '.')) || 0 }
+
 export default function WoodPage({ profile, can }: Props) {
   const [entries, setEntries] = useState<any[]>([])
   const [suppliers, setSuppliers] = useState<any[]>([])
@@ -88,7 +91,7 @@ export default function WoodPage({ profile, can }: Props) {
     if (!editing.wood_class)     { toast.error('Selecione a classe da madeira'); return }
     if (!editing.driver?.trim()) { toast.error('Informe o motorista'); return }
     if (!editing.plate?.trim())  { toast.error('Informe a placa'); return }
-    if (!editing.weight_tons || parseFloat(editing.weight_tons) <= 0) { toast.error('Informe o peso em toneladas'); return }
+    if (!editing.weight_tons || num(editing.weight_tons) <= 0) { toast.error('Informe o peso em toneladas'); return }
 
     setSaving(true)
 
@@ -104,16 +107,16 @@ export default function WoodPage({ profile, can }: Props) {
       wood_class:    editing.wood_class,
       driver:        editing.driver.trim(),
       plate:         editing.plate.trim().toUpperCase(),
-      weight_tons:   parseFloat(editing.weight_tons),
-      volume_m3:     editing.volume_m3 ? parseFloat(editing.volume_m3) : null,
-      unit_value:    editing.unit_value ? parseFloat(editing.unit_value) : (precoDe(sup?.name||'') || null),
-      total_value:   editing.total_value ? parseFloat(editing.total_value)
-                     : (precoDe(sup?.name||'') * (parseFloat(editing.weight_tons)||0)) || null,
+      weight_tons:   num(editing.weight_tons),
+      volume_m3:     editing.volume_m3 ? num(editing.volume_m3) : null,
+      unit_value:    editing.unit_value ? num(editing.unit_value) : (precoDe(sup?.name||'') || null),
+      total_value:   editing.total_value ? num(editing.total_value)
+                     : (precoDe(sup?.name||'') * num(editing.weight_tons)) || null,
       // Frete (custo NOSSO de trazer a madeira) — igual vendas: R$/t + transportadora.
       // NÃO entra em total_value (conta corrente usa total_value = madeira pura);
       // o frete entra no custo de produção via fn_fechar_estoque_madeira (total_value + frete_total).
-      frete_ton:           editing.frete_ton ? parseFloat(editing.frete_ton) : null,
-      frete_total:         editing.frete_ton ? (parseFloat(editing.frete_ton) * (parseFloat(editing.weight_tons)||0)) : null,
+      frete_ton:           editing.frete_ton ? num(editing.frete_ton) : null,
+      frete_total:         editing.frete_ton ? (num(editing.frete_ton) * num(editing.weight_tons)) : null,
       transportadora_nome: editing.transportadora_nome || null,
       observation:   editing.observation || null,
       created_by:    profile?.display_name || profile?.email || '',
@@ -626,7 +629,7 @@ export default function WoodPage({ profile, can }: Props) {
         <div className="grid grid-cols-2 gap-x-3">
           <Input label="Toneladas *" value={editing.weight_tons} onChange={(v:string) => {
             const sup = suppliers.find(x => x.id === editing.supplier_id)
-            const pr = parseFloat(editing.unit_value) || precoDe(sup?.name || '')
+            const pr = num(editing.unit_value) || precoDe(sup?.name || '')
             setEditing((e:any) => ({...e, weight_tons: v, total_value: pr && v ? (pr * parseFloat(v)).toFixed(2) : e.total_value}))
           }} type="number" placeholder="0.000" />
           <Input label="Metros cúbicos" value={editing.volume_m3} onChange={(v:string) => setEditing((e:any) => ({...e, volume_m3: v}))} type="number" placeholder="0.00" />
@@ -638,7 +641,7 @@ export default function WoodPage({ profile, can }: Props) {
         <div className="grid grid-cols-2 gap-x-3">
           <Input label="R$ / tonelada" value={editing.unit_value} onChange={(v:string) => {
             const up = parseFloat(v) || 0
-            const t = parseFloat(editing.weight_tons) || 0
+            const t = num(editing.weight_tons) || 0
             setEditing((e:any) => ({...e, unit_value: v, total_value: up && t ? (up * t).toFixed(2) : e.total_value}))
           }} type="number" placeholder="0.00" />
           <Input label="Valor total R$" value={editing.total_value} onChange={(v:string) => setEditing((e:any) => ({...e, total_value: v}))} type="number" placeholder="0.00" />
@@ -666,9 +669,9 @@ export default function WoodPage({ profile, can }: Props) {
         {(editing.unit_value || editing.frete_ton) && (
           <div className="rounded-xl p-2.5 mb-2" style={{background:'rgba(47,168,154,.08)',border:'1px solid rgba(47,168,154,.25)'}}>
             {(() => {
-              const up = parseFloat(editing.unit_value) || 0
-              const fr = parseFloat(editing.frete_ton) || 0
-              const t  = parseFloat(editing.weight_tons) || 0
+              const up = num(editing.unit_value) || 0
+              const fr = num(editing.frete_ton) || 0
+              const t  = num(editing.weight_tons) || 0
               const custoTon = up + fr
               const br = (v:number)=> v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
               return (
