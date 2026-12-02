@@ -13,6 +13,9 @@ function maskPlate(v: string) {
   return v.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7)
 }
 
+// trata vírgula decimal: "1,5" -> 1.5 (parseFloat puro cortaria em 1)
+function num(v: any): number { return parseFloat(String(v ?? '').replace(',', '.')) || 0 }
+
 const STATUS_C: Record<string,string> = { active:'green', cancelled:'red' }
 
 export default function SalesPage({ profile, can }: Props) {
@@ -418,8 +421,8 @@ export default function SalesPage({ profile, can }: Props) {
     if (!editing.product_id)    { toast.error('Selecione o produto'); return }
     if (!editing.driver?.trim()) { toast.error('Informe o motorista'); return }
     if (!editing.plate?.trim()) { toast.error('Informe a placa'); return }
-    const hasQty = (editing.weight_tons && parseFloat(editing.weight_tons) > 0) ||
-                   (editing.volume_m3 && parseFloat(editing.volume_m3) > 0)
+    const hasQty = (editing.weight_tons && num(editing.weight_tons) > 0) ||
+                   (editing.volume_m3 && num(editing.volume_m3) > 0)
     if (!hasQty) { toast.error('Informe ao menos Toneladas ou Metros'); return }
 
     setSaving(true)
@@ -433,10 +436,10 @@ export default function SalesPage({ profile, can }: Props) {
       client_name:  cli?.name || '',
       product_id:   editing.product_id,
       product_name: prd?.name || '',
-      weight_tons:  editing.weight_tons ? parseFloat(editing.weight_tons) : null,
-      volume_m3:    editing.volume_m3 ? parseFloat(editing.volume_m3) : null,
-      unit_price:   editing.unit_price ? parseFloat(editing.unit_price) : null,
-      total_value:  editing.total_value ? parseFloat(editing.total_value) : null,
+      weight_tons:  editing.weight_tons ? num(editing.weight_tons) : null,
+      volume_m3:    editing.volume_m3 ? num(editing.volume_m3) : null,
+      unit_price:   editing.unit_price ? num(editing.unit_price) : null,
+      total_value:  editing.total_value ? num(editing.total_value) : null,
       invoice:      editing.invoice || null,
       payment_status: editing.payment_status || null,
       plate:        editing.plate.trim().toUpperCase(),
@@ -445,8 +448,9 @@ export default function SalesPage({ profile, can }: Props) {
       notes:        editing.notes || null,
       transportadora_id:   (editing.transportadora_id && editing.transportadora_id!=='__OUTRO__') ? editing.transportadora_id : null,
       transportadora_nome: editing.transportadora_nome || (transportadoras.find((t:any)=>t.id===editing.transportadora_id)?.name) || null,
-      frete_ton:    editing.frete_ton ? parseFloat(editing.frete_ton) : null,
-      frete_total:  editing.frete_ton ? (parseFloat(editing.frete_ton) * (parseFloat(editing.weight_tons)||0)) : null,
+      frete_ton:    editing.frete_ton ? num(editing.frete_ton) : null,
+      frete_total:  editing.frete_ton ? (num(editing.frete_ton) * num(editing.weight_tons)) : null,
+      company_id:   profile?.company_id || null,   // isolamento multi-tenant
       created_by:   profile?.display_name || '',
       created_by_id: profile?.id || null,
     }
@@ -507,8 +511,15 @@ export default function SalesPage({ profile, can }: Props) {
   }
 
   async function saveProduct() {
-    if (!newProduct.name) { toast.error('Informe o nome do produto'); return }
-    const { error } = await supabase.from('products').insert({ ...newProduct, active: true, unit: newProduct.unit || 'ton' })
+    const nome = String(newProduct.name||'').trim()
+    if (!nome) { toast.error('Informe o nome do produto'); return }
+    // bloqueia duplicata: já existe produto ativo com esse nome? (evita "CAVACO" repetido)
+    const jaExiste = products.some((p:any)=> String(p.name||'').trim().toLowerCase() === nome.toLowerCase())
+    if (jaExiste) { toast.error(`Já existe um produto "${nome}". Use o existente.`); return }
+    const { error } = await supabase.from('products').insert({
+      ...newProduct, name: nome, active: true, unit: newProduct.unit || 'ton',
+      company_id: profile?.company_id || null,   // isolamento multi-tenant
+    })
     if (error) { toast.error(error.message); return }
     toast.success('Produto cadastrado ✅')
     setProductModal(false); setNewProduct({})
@@ -1299,7 +1310,7 @@ export default function SalesPage({ profile, can }: Props) {
         </div>
         <div className="grid grid-cols-2 gap-x-3">
           <Input label="Valor unitário R$" value={editing.unit_price} onChange={(v:string) => {
-            const qtd = parseFloat(editing.weight_tons) || parseFloat(editing.volume_m3) || 0
+            const qtd = num(editing.weight_tons) || num(editing.volume_m3) || 0
             const up = parseFloat(v) || 0
             setEditing((e:any) => ({...e, unit_price:v, total_value: qtd>0&&up>0 ? (qtd*up).toFixed(2) : e.total_value}))
           }} type="number" placeholder="0.00" />
@@ -1343,7 +1354,7 @@ export default function SalesPage({ profile, can }: Props) {
           <Input label="Frete R$ / tonelada" value={editing.frete_ton} onChange={(v:string) => setEditing((e:any) => ({...e, frete_ton:v}))} type="number" placeholder="0.00" />
         </div>
         {editing.frete_ton && editing.weight_tons && (
-          <div style={{fontSize:'10px',color:'var(--t3)',marginBottom:'8px'}}>Frete total: R$ {(parseFloat(editing.frete_ton)*parseFloat(editing.weight_tons)).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
+          <div style={{fontSize:'10px',color:'var(--t3)',marginBottom:'8px'}}>Frete total: R$ {(num(editing.frete_ton)*num(editing.weight_tons)).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
         )}
         <Textarea label="Observações" value={editing.notes} onChange={(v:string) => setEditing((e:any) => ({...e, notes:v}))} rows={2} placeholder="Opcional..." />
       </Modal>
