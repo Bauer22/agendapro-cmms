@@ -94,7 +94,10 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     //    → é isso que alimenta o KPI Produção/mês, o custo e o estoque de madeira.
     try {
       // remove lançamento anterior desse mesmo dia (evita duplicar ao refechar)
-      await supabase.from('production_records').delete().eq('prod_date', dia).eq('company_id', cid)
+      // filtra company_id só quando existe (eq('company_id', null) não casa nada e deixaria duplicar)
+      { let delQ = supabase.from('production_records').delete().eq('prod_date', dia)
+        if (cid) delQ = delQ.eq('company_id', cid)
+        await delQ }
       if (produzido > 0 || tanqueLiquido > 0) {
         await supabase.from('production_records').insert({
           company_id: cid,
@@ -178,7 +181,9 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     await supabase.from('producao_dia').delete().eq('dia', h.dia)
     // remove também o lançamento de produção do dia (production_records) e refecha o estoque
     try {
-      await supabase.from('production_records').delete().eq('prod_date', h.dia).eq('company_id', cid)
+      { let delQ = supabase.from('production_records').delete().eq('prod_date', h.dia)
+        if (cid) delQ = delQ.eq('company_id', cid)
+        await delQ }
       const mes = String(h.dia||'').slice(0,7)
       if (mes) await supabase.rpc('fn_refechar_cascata', { p_mes_inicial: mes, p_company_id: cid })
     } catch (e) { /* silencioso */ }
@@ -298,6 +303,20 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     const arr = grades[cat]||[]
     const validas = arr.filter(l=> volLinha(cat, l) > 0)
     if (validas.length===0) { toast.error('Preencha ao menos uma linha completa'); return }
+    // ── Aviso de medida suspeita (outlier) ──
+    // Pega a mediana do m³ por pacote; se alguma linha ficar fora de [mediana/2, mediana×2],
+    // provavelmente é erro de medida (comprimento/largura/espessura digitado errado). Avisa antes.
+    if (validas.length >= 3) {
+      const vols = validas.map(l=> volLinha(cat,l)).sort((a,b)=>a-b)
+      const med = vols[Math.floor(vols.length/2)]
+      if (med > 0) {
+        const fora = validas.filter(l=> { const v = volLinha(cat,l); return v < med*0.5 || v > med*2 })
+        if (fora.length > 0) {
+          const ok = await confirm(`⚠️ ${fora.length} pacote(s) de ${cat} com m³ bem diferente dos demais (mediana ${med.toFixed(3)} m³). Pode ser medida digitada errada (comprimento/largura/espessura). Conferir e salvar mesmo assim?`)
+          if (!ok) { return }
+        }
+      }
+    }
     // a grade já contém pacotes salvos deste dia? (reabriu o dia pra editar)
     const temSalvos = arr.some(l=> l._id)
     if (temSalvos) {
