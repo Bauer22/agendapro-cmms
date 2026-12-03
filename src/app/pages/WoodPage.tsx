@@ -279,7 +279,7 @@ export default function WoodPage({ profile, can }: Props) {
       if (rClasse) fs.push(`Classe: ${rClasse}`)
       if (rVeic)   fs.push(`Placa: ${rVeic}`)
       doc.text(fs.length ? fs.join('  |  ') : 'Todos os registros', 12, 17)
-      doc.text(`${rep.length} viagens · ${repTons.toFixed(2)} t · ${repM3.toFixed(2)} m³ · R$ ${money(repVal)} · média ${mediaCarga.toFixed(2)} t/viagem`, 12, 22)
+      doc.text(`${rep.length} viagens · ${repTons.toFixed(3)} t · ${repM3.toFixed(2)} m³ · R$ ${money(repVal)} · média ${mediaCarga.toFixed(2)} t/viagem`, 12, 22)
 
       // 1) Por fornecedor
       autoTable(doc, {
@@ -328,11 +328,11 @@ export default function WoodPage({ profile, can }: Props) {
           fmtD(e.data_entrada),
           e.unload_time?.slice(0,5) || e.arrival_time?.slice(0,5) || '—',
           e.supplier_name||'—', e.wood_class||'—', e.driver||'—', e.plate||'—',
-          (parseFloat(e.weight_tons)||0).toFixed(2),
+          (parseFloat(e.weight_tons)||0).toFixed(3),
           e.unit_value ? parseFloat(e.unit_value).toFixed(2) : '—',
           e.total_value ? money(parseFloat(e.total_value)) : '—',
         ]),
-        foot: [['','','','','','TOTAL', repTons.toFixed(2), '', money(repVal)]],
+        foot: [['','','','','','TOTAL', repTons.toFixed(3), '', money(repVal)]],
         theme:'striped', headStyles:{fillColor:[30,58,110]}, footStyles:{fillColor:[249,115,22]}, styles:{fontSize:6.5},
       })
 
