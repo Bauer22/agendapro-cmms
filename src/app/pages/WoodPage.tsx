@@ -366,7 +366,7 @@ export default function WoodPage({ profile, can }: Props) {
       </div>
 
       <div className="grid grid-cols-2 gap-2 mb-3">
-        <KPI num={`${totalTons.toFixed(1)} t`} label="Toneladas (mês)" color="green" />
+        <KPI num={`${totalTons.toFixed(3)} t`} label="Toneladas (mês)" color="green" />
         <KPI num={totalEntries} label="Entradas hoje" color="orange" />
       </div>
 
@@ -399,7 +399,7 @@ export default function WoodPage({ profile, can }: Props) {
           {/* ═══ KPIs ═══ */}
           <div className="grid grid-cols-4 gap-2 mb-2">
             <KPI num={rep.length} label="Viagens" color="blue" />
-            <KPI num={`${repTons.toFixed(1)}t`} label="Toneladas" color="green" />
+            <KPI num={`${repTons.toFixed(3)}t`} label="Toneladas" color="green" />
             <KPI num={`${mediaCarga.toFixed(2)}t`} label="Média/carga" color="amber" />
             <KPI num={`R$${(repVal/1000).toFixed(0)}k`} label="Valor" color="purple" />
           </div>
@@ -438,7 +438,7 @@ export default function WoodPage({ profile, can }: Props) {
                       <div className="grid px-3 pt-2" style={{gridTemplateColumns:'1fr 44px 56px 48px 76px',fontSize:'11px'}}>
                         <span style={{fontWeight:700,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{f.nome}</span>
                         <span style={{textAlign:'right',color:'var(--t2)'}}>{f.cargas}</span>
-                        <span style={{textAlign:'right',color:'var(--cy)'}}>{f.tons.toFixed(1)}</span>
+                        <span style={{textAlign:'right',color:'var(--cy)'}}>{f.tons.toFixed(3)}</span>
                         <span style={{textAlign:'right',color:'var(--am)'}}>{f.m3>0?f.m3.toFixed(1):'—'}</span>
                         <span style={{textAlign:'right',color:'var(--cy)',fontWeight:700}}>{f.val>0?f.val.toLocaleString('pt-BR',{maximumFractionDigits:0}):'—'}</span>
                       </div>
@@ -456,7 +456,7 @@ export default function WoodPage({ profile, can }: Props) {
                 <div className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 44px 56px 48px 76px',background:'rgba(47,168,154,.1)',borderTop:'2px solid rgba(47,168,154,.3)',fontSize:'11px',fontWeight:800}}>
                   <span>TOTAL</span>
                   <span style={{textAlign:'right'}}>{rep.length}</span>
-                  <span style={{textAlign:'right',color:'var(--cy)'}}>{repTons.toFixed(1)}</span>
+                  <span style={{textAlign:'right',color:'var(--cy)'}}>{repTons.toFixed(3)}</span>
                   <span style={{textAlign:'right',color:'var(--am)'}}>{repM3.toFixed(1)}</span>
                   <span style={{textAlign:'right',color:'var(--cy)'}}>{repVal.toLocaleString('pt-BR',{maximumFractionDigits:0})}</span>
                 </div>
