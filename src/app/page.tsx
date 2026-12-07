@@ -226,7 +226,7 @@ export default function App() {
           industrial<span style={{color:'var(--br)'}}>8</span>
         </div>
         <div style={{fontSize:'9px',letterSpacing:'3.5px',color:'var(--t3)',fontWeight:700,textTransform:'uppercase',marginTop:'6px'}}>
-          MANUTENÇÃO INDUSTRIAL INTELIGENTE
+          GESTÃO INDUSTRIAL INTELIGENTE
         </div>
         {/* Progress bar */}
         <div style={{width:'180px',height:'2px',background:'rgba(47,168,154,.18)',borderRadius:'2px',margin:'20px auto 0',overflow:'hidden'}}>
