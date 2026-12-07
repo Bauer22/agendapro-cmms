@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Btn, Input, SelectComCadastro, SH, KPI, Empty, useConfirm } from '@/components/ui'
 import { td } from '@/lib/utils'
+import { abrirWhatsApp, msgRomaneio } from '@/lib/whatsapp'
 import toast from 'react-hot-toast'
 
 type Props = { profile?: any; can?: any }
@@ -45,7 +46,7 @@ export default function RomaneioLamina({ profile }: Props) {
   const [editSaleId, setEditSaleId] = useState<string>('')
 
   async function loadClientes() {
-    const { data } = await supabase.from('cadastros').select('id,nome_razao').eq('is_cliente',true).eq('status',true).order('nome_razao')
+    const { data } = await supabase.from('cadastros').select('id,nome_razao,telefone,whatsapp').eq('is_cliente',true).eq('status',true).order('nome_razao')
     setClientes(data||[])
   }
   async function loadHistorico() {
@@ -397,6 +398,15 @@ export default function RomaneioLamina({ profile }: Props) {
                   <div><b style={{color:'var(--gn)'}}>Total {n3(r.carga_total)} m³</b></div>
                 </div>
                 <div className="flex gap-1.5">
+                  <Btn onClick={()=>{
+                    const cli = clientes.find(c=>c.id===r.cliente_id)
+                    const fone = cli?.whatsapp || cli?.telefone || ''
+                    abrirWhatsApp(fone, msgRomaneio({
+                      cliente: r.cliente_nome, numero: r.numero,
+                      data: String(r.data).split('-').reverse().join('/'),
+                      volume: `${n3(r.carga_total)} m³`, placa: r.placa||'',
+                    }))
+                  }} size="sm" style={{background:'#25D366',color:'#fff',border:'none'}}>💬 WhatsApp</Btn>
                   <Btn onClick={()=>editarRomaneio(r)} size="sm" variant="secondary">✏️ Editar</Btn>
                   <Btn onClick={()=>reimprimir(r)} size="sm" variant="secondary">🖨️ Reimprimir</Btn>
                   <Btn onClick={()=>excluirRomaneio(r)} size="sm" variant="danger">🗑️</Btn>
