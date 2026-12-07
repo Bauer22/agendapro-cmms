@@ -41,6 +41,57 @@ export default function CadastrosPage({ profile, can }: Props) {
   const [saving, setSaving]   = useState(false)
   const { confirm, dialog }   = useConfirm()
 
+  // ── Portal do Cliente: criar acesso (login) para um cliente ──
+  const [portalModal, setPortalModal] = useState(false)
+  const [portalCli, setPortalCli]     = useState<any>(null)   // o cadastro (cliente) alvo
+  const [portalUser, setPortalUser]   = useState('')
+  const [portalPwd, setPortalPwd]     = useState('')
+  const [portalSaving, setPortalSaving] = useState(false)
+
+  function sugereUsuario(nome: string) {
+    return String(nome||'').trim().toLowerCase()
+      .normalize('NFD').replace(/[̀-ͯ]/g,'')   // tira acento
+      .replace(/[^a-z0-9]+/g,'.').replace(/^\.+|\.+$/g,'').slice(0,20)
+  }
+  function abrirPortalModal(item: any) {
+    setPortalCli(item)
+    setPortalUser(sugereUsuario(item.nome_razao))
+    setPortalPwd('')
+    setPortalModal(true)
+  }
+  function gerarPortalSenha() {
+    const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    let s = ''; for (let i=0;i<8;i++) s += chars[Math.floor(Math.random()*chars.length)]
+    setPortalPwd(s)
+  }
+  async function criarAcessoPortal() {
+    if (!portalCli) return
+    if (!/^[a-z0-9._-]{3,}$/i.test(portalUser)) { toast.error('Usuário inválido (mín. 3, sem espaços)'); return }
+    if (!portalPwd || portalPwd.length < 6) { toast.error('Senha de no mínimo 6 caracteres'); return }
+    setPortalSaving(true)
+    try {
+      const { data: sess } = await supabase.auth.getSession()
+      const token = sess?.session?.access_token
+      if (!token) { toast.error('Sessão expirada — entre de novo'); setPortalSaving(false); return }
+      const res = await fetch('/api/create-user', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${token}` },
+        body: JSON.stringify({
+          username: portalUser, password: portalPwd,
+          display_name: portalCli.nome_razao,
+          role: 'cliente',
+          company_id: profile?.company_id || null,
+          cliente_cadastro_id: portalCli.id,
+        })
+      })
+      const r = await res.json()
+      if (!res.ok) { toast.error('Erro: '+(r.error||'falha ao criar acesso')); setPortalSaving(false); return }
+      toast.success(`Acesso criado! Usuário: ${r.username}`)
+      setPortalModal(false)
+    } catch(e:any){ toast.error('Erro: '+e.message) }
+    setPortalSaving(false)
+  }
+
   useEffect(() => { tab === 'pessoas' ? load() : loadVeiculos() }, [filter, tab])
 
   async function load() {
@@ -210,6 +261,30 @@ export default function CadastrosPage({ profile, can }: Props) {
   return (
     <div className="page-enter p-3">
       {dialog}
+
+      {/* ═══ CRIAR ACESSO AO PORTAL DO CLIENTE ═══ */}
+      <Modal open={portalModal} onClose={()=>setPortalModal(false)} title={`🔑 Acesso ao Portal — ${portalCli?.nome_razao||''}`}
+        footer={<>
+          <Btn onClick={()=>setPortalModal(false)} variant="secondary" size="md">Cancelar</Btn>
+          <Btn onClick={criarAcessoPortal} variant="primary" size="md" disabled={portalSaving}>{portalSaving?'Criando...':'Criar acesso'}</Btn>
+        </>}>
+        <div className="rounded-lg px-3 py-2 mb-3" style={{background:'rgba(47,168,154,.08)',border:'1px solid rgba(47,168,154,.25)',fontSize:'11px',color:'var(--t2)',lineHeight:1.5}}>
+          Cria um login para este cliente acessar o <b>Portal do Cliente</b>, onde ele vê só os romaneios, o saldo e os pedidos dele. Anote e repasse usuário e senha.
+        </div>
+        <Input label="Usuário *" value={portalUser} onChange={(v:string)=>setPortalUser(v.toLowerCase().replace(/[^a-z0-9._-]/g,''))} placeholder="ex: madeireira.silva" />
+        <div className="flex justify-between items-center mb-1">
+          <span style={{fontSize:'9px',fontWeight:700,color:'var(--cy)',textTransform:'uppercase',letterSpacing:'1px'}}>Senha</span>
+          <Btn onClick={gerarPortalSenha} size="sm" variant="secondary">🎲 Gerar</Btn>
+        </div>
+        <Input label="Senha *" value={portalPwd} onChange={(v:string)=>setPortalPwd(v)} type="text" placeholder="mínimo 6 caracteres" />
+        {portalUser && portalPwd && (
+          <div className="rounded-lg px-3 py-2 mt-2" style={{background:'var(--s2)',border:'1px solid var(--bd)'}}>
+            <div style={{fontSize:'9px',color:'var(--t3)'}}>Login de acesso (anote):</div>
+            <div style={{fontSize:'13px',fontWeight:800,color:'var(--cy)',fontFamily:'monospace',marginTop:'2px'}}>{portalUser} · {portalPwd}</div>
+          </div>
+        )}
+      </Modal>
+
       <SH label="👥 Cadastros" action={
         tab === 'pessoas'
           ? <Btn onClick={openNew} variant="primary" size="sm">+ Novo</Btn>
@@ -274,6 +349,9 @@ export default function CadastrosPage({ profile, can }: Props) {
                     </div>
                   </div>
                   <div className="flex gap-1 ml-2" onClick={e => e.stopPropagation()}>
+                    {item.is_cliente && (
+                      <Btn onClick={() => abrirPortalModal(item)} size="sm" variant="secondary" title="Criar acesso ao Portal do Cliente">🔑 Portal</Btn>
+                    )}
                     <Btn onClick={() => { setEditing(item); setModal(true) }} size="sm">✏️</Btn>
                     <Btn onClick={() => toggleStatus(item)} size="sm" variant="secondary">{item.status?'⛔':'✅'}</Btn>
                   </div>
