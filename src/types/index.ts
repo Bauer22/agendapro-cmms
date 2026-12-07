@@ -1,7 +1,8 @@
 export interface UserProfile {
   id: string; email: string; display_name: string;
-  role: 'superadmin'|'admin'|'supervisor'|'operator'|'viewer';
+  role: 'superadmin'|'admin'|'supervisor'|'operator'|'viewer'|'cliente';
   company_id?: string; shift?: string; sector?: string; blocked?: boolean;
+  cliente_cadastro_id?: string;  // quando role='cliente', aponta pro cadastros.id
 }
 export interface WorkOrder {
   id: string; company_id: string; number: string; title: string;
