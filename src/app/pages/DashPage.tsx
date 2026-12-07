@@ -154,6 +154,19 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
       const woodValTotal  = (woodRecs.data||[]).reduce((s:any,w:any)=>s+(parseFloat(w.total_value)||0),0)
       const salesTons     = (salesRecs.data||[]).reduce((s:any,o:any)=>s+(parseFloat(o.weight_tons)||0),0)
 
+      // Frete devido do período (fretes das cargas − pagamentos/abatimentos).
+      // Isolado em try/catch: se qualquer tabela faltar, não quebra o dashboard.
+      let freteDevido = 0
+      try {
+        const [fretesCargas, fretesPagos] = await Promise.all([
+          supabase.from('sales_orders').select('frete_total,sale_date').gte('sale_date', monthStart).lte('sale_date', rangeEnd),
+          supabase.from('frete_pagamentos').select('value,payment_date').gte('payment_date', monthStart).lte('payment_date', rangeEnd),
+        ])
+        const totFrete = (fretesCargas.data||[]).reduce((s:any,f:any)=>s+(parseFloat(f.frete_total)||0),0)
+        const totPago  = (fretesPagos.data||[]).reduce((s:any,f:any)=>s+(parseFloat(f.value)||0),0)
+        freteDevido = totFrete - totPago
+      } catch {}
+
       setData({
         osOpen:     osList.filter((o:any)=>o.status==='open').length,
         osProgress: osList.filter((o:any)=>o.status==='progress').length,
@@ -173,7 +186,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         totalDesp, paidDesp, pendDesp, ccRows,
         fuelLiters, fuelCost, vehCost,
         prodTank, prodM3, prodYield,
-        woodTonsTotal, woodValTotal, salesTons,
+        woodTonsTotal, woodValTotal, salesTons, freteDevido,
       })
     } catch(e) { console.error(e) }
     finally { setLoad(false) }
@@ -238,9 +251,9 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
       </div>
 
       {/* ═══ FINANCEIRO DO PERÍODO ═══ */}
-      {(data.totalDesp > 0 || data.woodValTotal > 0) && (
-        <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid rgba(249,115,22,.2)'}}>
-          <div style={{fontSize:'10px',fontWeight:700,color:'#f97316',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>
+      {(data.totalDesp > 0 || data.woodValTotal > 0 || data.freteDevido > 0) && (
+        <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid rgba(232,130,44,.2)'}}>
+          <div style={{fontSize:'10px',fontWeight:700,color:'var(--br)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>
             💰 FINANCEIRO DO PERÍODO
           </div>
           {[
@@ -251,6 +264,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
             ['Compra de madeira', money(data.woodValTotal), 'var(--t1)'],
             ['Combustível', money(data.fuelCost), 'var(--am)'],
             ['Despesas de veículos', money(data.vehCost), 'var(--pp)'],
+            ['Frete devido', money(data.freteDevido), data.freteDevido>0?'var(--rd)':'var(--t3)'],
           ].map(([l,v,col],i) =>
             l==='—' ? <div key={i} style={{height:'1px',background:'var(--bd)',margin:'6px 0'}} />
             : (
