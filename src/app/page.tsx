@@ -71,8 +71,9 @@ import RomaneioLamina  from '@/app/pages/RomaneioLamina'
 import TransportadoraPage from '@/app/pages/TransportadoraPage'
 import PDVPage         from '@/app/pages/PDVPage'
 import ConnectionBanner from '@/components/ConnectionBanner'
+import AuditLogPage    from '@/app/pages/AuditLogPage'
 
-type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'
+type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'
 
 
 export default function App() {
@@ -254,6 +255,7 @@ export default function App() {
     {id:'downtime' as Page,   label:'Paradas',     icon:IC.down},
     {id:'finance' as Page,    label:'Financeiro',  icon:IC.fin},
     {id:'reports' as Page,    label:'Relatórios',  icon:IC.rep},
+    {id:'historico' as Page,  label:'Histórico',   icon:<span>📜</span>},
     {id:'qr' as Page,         label:'QR Codes',    icon:IC.qr},
     // {id:'chat' as Page,       label:'Conversas',   icon:IC.chat},  // desativado temporariamente
     // {id:'scheduling' as Page, label:'Agendamentos',icon:<span>📅</span>},  // desativado temporariamente
@@ -329,6 +331,7 @@ export default function App() {
     oee:         <OEEPage         profile={profile} can={can} />,
     training:    <TrainingPage    profile={profile} can={can} />,
     audit:       <AuditPage       profile={profile} can={can} />,
+    historico:   <AuditLogPage    profile={profile} can={can} />,
     energy:      <EnergyPage      profile={profile} can={can} />,
     wood:        <WoodPage        profile={profile} can={can} />,
     frete:       <FretePage       profile={profile} />,
