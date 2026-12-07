@@ -293,8 +293,16 @@ export default function App() {
     // o módulo precisa estar liberado (superadmin ignora essa regra).
     if (companyModules !== null && !companyModules.includes(n.id) && n.id !== 'dashboard') return false
 
-    // ── Permissões de abas por PERFIL, definidas pelo MASTER (tabela role_modules) ──
-    // Se o perfil do usuário tem config no banco, ela MANDA.
+    // ── Permissões por USUÁRIO (botão 🔧 na tela de usuários) MANDAM ──
+    // Se este usuário tem permissões próprias cadastradas (user_permissions),
+    // elas têm prioridade sobre o cargo. 'dashboard' é sempre liberado.
+    if (userModules.length > 0) {
+      if (n.id === 'dashboard') return true
+      return userModules.includes(n.id)
+    }
+
+    // ── Permissões de abas por PERFIL/CARGO (tabela role_modules) ──
+    // Só vale quando o usuário NÃO tem permissões próprias.
     // '*' na lista = vê todas as abas. 'dashboard' é sempre liberado.
     const dbMods = roleModules[profile?.role || '']
     if (dbMods && dbMods.length > 0) {
@@ -303,14 +311,11 @@ export default function App() {
       return dbMods.includes(n.id)
     }
 
-    // ── Fallback (sem config no banco): comportamento antigo ──
+    // ── Fallback (sem nenhuma config): comportamento antigo ──
     if (profile?.role === 'admin') return true
-    if (userModules.length === 0) {
-      const roleMods = ROLE_MODULES[profile?.role || '']
-      if (roleMods) return roleMods.includes(n.id)
-      return ['dashboard','os','pm','tasks'].includes(n.id)
-    }
-    return userModules.includes(n.id)
+    const roleMods = ROLE_MODULES[profile?.role || '']
+    if (roleMods) return roleMods.includes(n.id)
+    return ['dashboard','os','pm','tasks'].includes(n.id)
   })
 
   const PageMap: Record<Page, React.ReactNode> = {
