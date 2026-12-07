@@ -193,7 +193,8 @@ export default function RomaneioLamina({ profile }: Props) {
   }
 
   // PDF: 2 colunas, um grupo por tipo (como a Produção diária)
-  async function gerarPDF(rom:any, itens:any[], clienteNome:string) {
+  // modo:'save' baixa o arquivo (padrão) | 'blob' devolve o PDF pra compartilhar
+  async function gerarPDF(rom:any, itens:any[], clienteNome:string, modo:'save'|'blob'='save'): Promise<Blob|void> {
     try {
       const { default: jsPDF } = await import('jspdf')
       const { default: autoTable } = await import('jspdf-autotable')
@@ -261,18 +262,61 @@ export default function RomaneioLamina({ profile }: Props) {
       doc.setFontSize(8); doc.setFont('helvetica','normal'); doc.setTextColor(60,60,60)
       doc.text('Assinatura: ____________________________          Recebido por: ____________________________', marginL, y)
 
+      if (modo==='blob') return doc.output('blob') as Blob
       doc.save(`romaneio_lamina_${rom.numero}.pdf`)
     } catch(e:any){ toast.error('Erro ao gerar PDF: '+e.message) }
   }
 
-  async function reimprimir(rom:any) {
+  // Monta os itens de um romaneio salvo (usado pra reimprimir e compartilhar)
+  async function carregarItens(rom:any) {
     const { data: itens } = await supabase.from('romaneios_lamina_itens').select('*').eq('romaneio_id', rom.id).order('ordem')
-    const list = (itens||[]).map((i:any)=>{
+    return (itens||[]).map((i:any)=>{
       const cat = TIPOS.find(t=>t.cat===i.tipo) ? i.tipo : (i.tipo==='lamina'?'capa':'retalho')
       return { cat, label:(TIPOS.find(t=>t.cat===cat)?.label||cat).toUpperCase(),
         l:{ espessura:i.espessura_mm, comprimento:i.comprimento, largura:i.largura, folhas:i.n_folhas, altura:i.altura },
         vol: Number(i.metragem)||0 }
     })
+  }
+
+  // Envia pelo WhatsApp COM o PDF anexado (compartilhamento nativo do celular).
+  // No celular abre o menu Compartilhar com o arquivo pronto -> escolhe WhatsApp.
+  // Se o aparelho não suportar anexar arquivo, baixa o PDF e abre o WhatsApp só com o texto.
+  async function enviarWhatsApp(rom:any) {
+    const cli = clientes.find(c=>c.id===rom.cliente_id)
+    const fone = cli?.whatsapp || cli?.telefone || ''
+    const mensagem = msgRomaneio({
+      cliente: rom.cliente_nome, numero: rom.numero,
+      data: String(rom.data).split('-').reverse().join('/'),
+      volume: `${n3(rom.carga_total)} m³`, placa: rom.placa||'',
+    })
+    try {
+      const itens = await carregarItens(rom)
+      const blob = await gerarPDF(rom, itens, rom.cliente_nome, 'blob') as Blob|undefined
+      if (blob) {
+        const arquivo = new File([blob], `romaneio_${rom.numero}.pdf`, { type:'application/pdf' })
+        const navAny = navigator as any
+        // 1) celular com compartilhamento de arquivo -> manda PDF + texto direto pro WhatsApp
+        if (navAny.canShare && navAny.canShare({ files:[arquivo] })) {
+          await navAny.share({ files:[arquivo], text: mensagem, title:`Romaneio #${rom.numero}` })
+          return
+        }
+        // 2) sem suporte (desktop): baixa o PDF e abre o WhatsApp com o texto
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a'); a.href=url; a.download=`romaneio_${rom.numero}.pdf`
+        document.body.appendChild(a); a.click(); document.body.removeChild(a)
+        setTimeout(()=>URL.revokeObjectURL(url), 1000)
+        toast('PDF baixado — anexe no WhatsApp que vai abrir', { icon:'📎' })
+      }
+    } catch(e:any){
+      // usuário cancelou o compartilhar -> silencioso; erro real -> segue só com texto
+      if (e?.name==='AbortError') return
+    }
+    // sempre abre o WhatsApp com o texto (serve de fallback e p/ o nº do cliente)
+    abrirWhatsApp(fone, mensagem)
+  }
+
+  async function reimprimir(rom:any) {
+    const list = await carregarItens(rom)
     await gerarPDF(rom, list, rom.cliente_nome)
   }
 
@@ -398,15 +442,7 @@ export default function RomaneioLamina({ profile }: Props) {
                   <div><b style={{color:'var(--gn)'}}>Total {n3(r.carga_total)} m³</b></div>
                 </div>
                 <div className="flex gap-1.5">
-                  <Btn onClick={()=>{
-                    const cli = clientes.find(c=>c.id===r.cliente_id)
-                    const fone = cli?.whatsapp || cli?.telefone || ''
-                    abrirWhatsApp(fone, msgRomaneio({
-                      cliente: r.cliente_nome, numero: r.numero,
-                      data: String(r.data).split('-').reverse().join('/'),
-                      volume: `${n3(r.carga_total)} m³`, placa: r.placa||'',
-                    }))
-                  }} size="sm" style={{background:'#25D366',color:'#fff',border:'none'}}>💬 WhatsApp</Btn>
+                  <Btn onClick={()=>enviarWhatsApp(r)} size="sm" style={{background:'#25D366',color:'#fff',border:'none'}}>💬 WhatsApp</Btn>
                   <Btn onClick={()=>editarRomaneio(r)} size="sm" variant="secondary">✏️ Editar</Btn>
                   <Btn onClick={()=>reimprimir(r)} size="sm" variant="secondary">🖨️ Reimprimir</Btn>
                   <Btn onClick={()=>excluirRomaneio(r)} size="sm" variant="danger">🗑️</Btn>
