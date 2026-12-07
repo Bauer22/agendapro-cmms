@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Btn, Modal, Input, Select, SH, Empty, KPI, Badge, Textarea, useConfirm } from '@/components/ui'
+import { exportCsv } from '@/lib/exportCsv'
 import { fmtD, td } from '@/lib/utils'
 import toast from 'react-hot-toast'
 import type { UserProfile } from '@/types'
@@ -258,6 +259,26 @@ export default function WoodPage({ profile, can }: Props) {
     if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(()=>w.print(), 300) }
   }
 
+  // Exporta as entradas filtradas do relatório pra CSV (abre no Excel)
+  function exportExcel() {
+    const linhas = [...rep].sort((a:any,b:any)=>(a.data_entrada||'').localeCompare(b.data_entrada||'')).map((e:any)=>({
+      data: e.data_entrada ? new Date(e.data_entrada+'T00:00:00').toLocaleDateString('pt-BR') : '',
+      fornecedor: e.supplier_name||'',
+      classe: e.wood_class||'',
+      placa: e.plate||'',
+      motorista: e.driver||'',
+      toneladas: parseFloat(e.weight_tons)||0,
+      m3: parseFloat(e.volume_m3)||0,
+      valor_rs: parseFloat(e.total_value)||0,
+    }))
+    exportCsv('madeira', [
+      {chave:'data',titulo:'Data'},{chave:'fornecedor',titulo:'Fornecedor'},
+      {chave:'classe',titulo:'Classe'},{chave:'placa',titulo:'Placa'},
+      {chave:'motorista',titulo:'Motorista'},{chave:'toneladas',titulo:'Toneladas'},
+      {chave:'m3',titulo:'m3'},{chave:'valor_rs',titulo:'Valor R$'},
+    ], linhas)
+  }
+
   async function exportPDF() {
     try {
       const { default: jsPDF } = await import('jspdf')
@@ -352,7 +373,10 @@ export default function WoodPage({ profile, can }: Props) {
       {dialog}
       <SH label="🪵 Entrada de Madeira" action={
         tab==='lista' ? <Btn onClick={openNew} variant="primary" size="sm">+ Entrada</Btn>
-                      : <Btn onClick={exportPDF} variant="primary" size="sm">📄 PDF</Btn>
+                      : <div style={{display:'flex',gap:'6px'}}>
+                          <Btn onClick={exportExcel} variant="secondary" size="sm">📊 Excel</Btn>
+                          <Btn onClick={exportPDF} variant="primary" size="sm">📄 PDF</Btn>
+                        </div>
       } />
 
       <div className="flex gap-2 mb-3">
