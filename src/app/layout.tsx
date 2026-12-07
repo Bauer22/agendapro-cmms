@@ -6,7 +6,7 @@ import InstallPrompt from '@/components/InstallPrompt'
 
 export const metadata: Metadata = {
   title: 'Industrial8',
-  description: 'Manutenção Industrial Inteligente',
+  description: 'Gestão Industrial Inteligente',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
