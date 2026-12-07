@@ -70,6 +70,7 @@ import EstoquePage     from '@/app/pages/EstoquePage'
 import RomaneioLamina  from '@/app/pages/RomaneioLamina'
 import TransportadoraPage from '@/app/pages/TransportadoraPage'
 import PDVPage         from '@/app/pages/PDVPage'
+import ConnectionBanner from '@/components/ConnectionBanner'
 
 type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'
 
@@ -345,6 +346,7 @@ export default function App() {
 
   return (
     <div className="fixed inset-0 flex flex-col" style={{background:'var(--bg)'}}>
+      <ConnectionBanner />
       {/* HEADER */}
       <style>{`@keyframes hdrGearSpin { to { transform: rotate(360deg) } }`}</style>
       <header className="flex-shrink-0" style={{paddingTop:'var(--sat)',background:'rgba(255,255,255,.82)',backdropFilter:'blur(20px)',borderBottom:'1px solid var(--bd)',zIndex:50,boxShadow:'0 2px 16px -6px rgba(0,0,0,.12)'}}>
