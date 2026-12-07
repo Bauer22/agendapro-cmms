@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from 'next/server'
 // e-mail de confirmação e sem o limite de "email rate limit".
 export async function POST(req: NextRequest) {
   try {
-    const { username, password, display_name, role, company_id, shift, sector, code } = await req.json()
+    const { username, password, display_name, role, company_id, shift, sector, code, cliente_cadastro_id } = await req.json()
 
     if (!username || !password || password.length < 6) {
       return NextResponse.json({ error: 'Dados inválidos' }, { status: 400 })
@@ -76,7 +76,9 @@ export async function POST(req: NextRequest) {
     if (data.user) {
       await new Promise(r => setTimeout(r, 500))
       await admin.from('profiles').update({
-        display_name, role: role || 'operator', company_id: empresaAlvo, shift, sector, code
+        display_name, role: role || 'operator', company_id: empresaAlvo, shift, sector, code,
+        // vínculo do portal: só grava quando for um acesso de cliente
+        ...(role === 'cliente' && cliente_cadastro_id ? { cliente_cadastro_id } : {})
       }).eq('id', data.user.id)
     }
 
