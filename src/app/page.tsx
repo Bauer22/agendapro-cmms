@@ -72,6 +72,7 @@ import TransportadoraPage from '@/app/pages/TransportadoraPage'
 import PDVPage         from '@/app/pages/PDVPage'
 import ConnectionBanner from '@/components/ConnectionBanner'
 import AuditLogPage    from '@/app/pages/AuditLogPage'
+import AlertBell       from '@/components/AlertBell'
 
 type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'
 
@@ -378,6 +379,7 @@ export default function App() {
             </div>
           </div>
           <div className="flex items-center gap-1">
+            <AlertBell onNavigate={setPage} />
             <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs" style={{background:'var(--s2)',border:'1px solid var(--bd)',color:'var(--t2)'}}>
               <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold" style={{background:'rgba(47,168,154,.15)',color:'var(--cy)'}}>
                 {(profile?.display_name||profile?.email||'?')[0].toUpperCase()}
