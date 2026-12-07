@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 // Central de alertas — sininho no cabeçalho com contador e painel.
 // Busca sozinho: contas a pagar vencendo/vencidas, peças em estoque baixo,
 // estoque de madeira baixo. Clicar num alerta navega pra aba correspondente.
-interface Props { onNavigate?: (p:string)=>void }
+interface Props { onNavigate?: (p:any)=>void }
 
 type Alerta = { nivel:'rd'|'am'; icon:string; titulo:string; sub:string; aba?:string }
 
