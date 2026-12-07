@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { Btn, Modal, Input, Select, SelectComCadastro, SH, Empty, KPI, Badge, Textarea, useConfirm } from '@/components/ui'
 import LaminaCalc from '@/components/LaminaCalc'
 import { fmtD, td } from '@/lib/utils'
+import { abrirWhatsApp, msgCobranca } from '@/lib/whatsapp'
 import toast from 'react-hot-toast'
 import type { UserProfile } from '@/types'
 
@@ -295,13 +296,13 @@ export default function SalesPage({ profile, can }: Props) {
 
   async function loadMeta() {
     const [cli, prd, mot, veic, transp] = await Promise.all([
-      supabase.from('cadastros').select('id,nome_razao').eq('is_cliente', true).eq('status', true).order('nome_razao'),
+      supabase.from('cadastros').select('id,nome_razao,telefone,whatsapp').eq('is_cliente', true).eq('status', true).order('nome_razao'),
       supabase.from('products').select('id,name,unit').eq('active', true).order('name'),
       supabase.from('cadastros').select('id,nome_razao').eq('is_motorista', true).eq('status', true).order('nome_razao'),
       supabase.from('veiculos').select('id,placa,tipo').eq('status', true).order('placa'),
       supabase.from('cadastros').select('id,nome_razao').eq('is_transportador', true).eq('status', true).order('nome_razao'),
     ])
-    setClients((cli.data||[]).map((x:any)=>({id:x.id,name:x.nome_razao})))
+    setClients((cli.data||[]).map((x:any)=>({id:x.id,name:x.nome_razao,telefone:x.telefone,whatsapp:x.whatsapp})))
     setProducts(prd.data || [])
     setMotoristas((mot.data||[]).map((x:any)=>({id:x.id,name:x.nome_razao})))
     setVeiculos(veic.data||[])
@@ -838,6 +839,17 @@ export default function SalesPage({ profile, can }: Props) {
                       }} size="sm" variant="secondary">
                         {sf>=0?'💵 Receber':'💸 Pagar'}
                       </Btn>
+                      {sf>0 && (
+                        <Btn onClick={()=>{
+                          const nome = String(s.parceiro||'').trim().toLowerCase()
+                          const cli = clients.find((c:any)=> String(c.name||'').trim().toLowerCase()===nome)
+                          const fone = cli?.whatsapp || cli?.telefone || ''
+                          abrirWhatsApp(fone, msgCobranca({
+                            cliente: s.parceiro, valor: money(sf),
+                            descricao: 'Saldo em aberto referente às suas compras',
+                          }))
+                        }} size="sm" style={{background:'#25D366',color:'#fff',border:'none'}}>💬 Cobrar</Btn>
+                      )}
                     </div>
 
                     {/* Extrato detalhado */}
