@@ -74,6 +74,7 @@ import ConnectionBanner from '@/components/ConnectionBanner'
 import AuditLogPage    from '@/app/pages/AuditLogPage'
 import FluxoCaixaPage  from '@/app/pages/FluxoCaixaPage'
 import BIPage          from '@/app/pages/BIPage'
+import PortalCliente   from '@/app/pages/PortalCliente'
 import AlertBell       from '@/components/AlertBell'
 
 type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'|'fluxo'|'bi'
@@ -240,6 +241,9 @@ export default function App() {
 
   // ─── Login ─────────────────────────────────────────────────────────────────
   if (!user) return <LoginPage onLogin={() => {}} />
+
+  // Cliente de portal: vê a área separada, não o sistema completo.
+  if (profile?.role === 'cliente') return <PortalCliente profile={profile} onLogout={logout} />
 
   const now = new Date()
   const DPT = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb']
