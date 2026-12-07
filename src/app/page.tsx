@@ -72,9 +72,11 @@ import TransportadoraPage from '@/app/pages/TransportadoraPage'
 import PDVPage         from '@/app/pages/PDVPage'
 import ConnectionBanner from '@/components/ConnectionBanner'
 import AuditLogPage    from '@/app/pages/AuditLogPage'
+import FluxoCaixaPage  from '@/app/pages/FluxoCaixaPage'
+import BIPage          from '@/app/pages/BIPage'
 import AlertBell       from '@/components/AlertBell'
 
-type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'
+type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'|'fluxo'|'bi'
 
 
 export default function App() {
@@ -255,6 +257,8 @@ export default function App() {
     {id:'cadastros' as Page,  label:'Cadastros',   icon:<span>👥</span>},
     {id:'downtime' as Page,   label:'Paradas',     icon:IC.down},
     {id:'finance' as Page,    label:'Financeiro',  icon:IC.fin},
+    {id:'fluxo' as Page,      label:'Fluxo de Caixa', icon:<span>💰</span>},
+    {id:'bi' as Page,         label:'BI Gerencial', icon:<span>📊</span>},
     {id:'reports' as Page,    label:'Relatórios',  icon:IC.rep},
     {id:'historico' as Page,  label:'Histórico',   icon:<span>📜</span>},
     {id:'qr' as Page,         label:'QR Codes',    icon:IC.qr},
@@ -326,6 +330,8 @@ export default function App() {
     downtime:    <DowntimePage  profile={profile} can={can} />,
     chat:        <ChatPage      profile={profile} />,
     finance:     <FinancePage   profile={profile} can={can} />,
+    fluxo:       <FluxoCaixaPage profile={profile} can={can} />,
+    bi:          <BIPage         profile={profile} can={can} />,
     scheduling:  <SchedulingPage  profile={profile} can={can} />,
     documents:   <DocumentsPage   profile={profile} can={can} />,
     epi:         <EPIPage         profile={profile} can={can} />,
