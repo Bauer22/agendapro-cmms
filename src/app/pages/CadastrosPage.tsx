@@ -82,6 +82,16 @@ export default function CadastrosPage({ profile, can }: Props) {
     if (!editing.nome_razao?.trim()) { toast.error('Informe o nome/razão social'); return }
     const hasPapel = editing.is_fornecedor||editing.is_cliente||editing.is_motorista||editing.is_funcionario||editing.is_transportador
     if (!hasPapel) { toast.error('Selecione ao menos um papel'); return }
+    // bloqueia duplicata ao CRIAR novo: mesmo nome ou mesmo documento já cadastrado
+    if (!editing.id) {
+      const nome = editing.nome_razao.trim().toLowerCase()
+      const doc  = (editing.documento||'').replace(/\D/g,'')
+      const dup = items.find((c:any)=>
+        String(c.nome_razao||'').trim().toLowerCase() === nome ||
+        (doc && String(c.documento||'').replace(/\D/g,'') === doc)
+      )
+      if (dup) { toast.error(`Já existe um cadastro "${dup.nome_razao}". Edite o existente em vez de criar outro.`); return }
+    }
     setSaving(true)
     const obj = {
       nome_razao: editing.nome_razao.trim(),
