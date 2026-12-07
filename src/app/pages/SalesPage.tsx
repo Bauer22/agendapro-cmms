@@ -604,11 +604,17 @@ export default function SalesPage({ profile, can }: Props) {
       })
       y = (doc as any).lastAutoTable.finalY + 8
       autoTable(doc, {
-        startY: y, head: [['Romaneio','NF','Data','Cliente','Motorista','Placa','Produto','Ton','m³','Valor','Pgto']],
-        body: [...rep].sort((a,b)=>(a.sale_date||'').localeCompare(b.sale_date||'')).map(o=>[String(o.romaneio_num||''), o.invoice||'—', fmtD(o.sale_date), o.client_name||'—', o.driver||'—', o.plate||'—', o.product_name||'—',
-          o.weight_tons?parseFloat(o.weight_tons).toFixed(2):'—', o.volume_m3?parseFloat(o.volume_m3).toFixed(1):'—',
-          o.total_value?money(o.total_value):'—', o.payment_status==='pago'?'Pago':o.payment_status==='pendente'?'Pend.':'—']),
-        theme:'striped', headStyles:{fillColor:[30,58,110]}, styles:{fontSize:7},
+        startY: y, head: [['Romaneio','NF','Data','Cliente','Motorista','Placa','Produto','Ton','m³','Vlr Unit','Valor','Pgto']],
+        body: [...rep].sort((a,b)=>(a.sale_date||'').localeCompare(b.sale_date||'')).map(o=>{
+          const vol = parseFloat(o.volume_m3)||0
+          const tot = parseFloat(o.total_value)||0
+          // usa unit_price salvo; se não houver, calcula total ÷ m³
+          const unit = (o.unit_price!=null && o.unit_price!=='') ? (parseFloat(o.unit_price)||0) : (vol>0 ? tot/vol : 0)
+          return [String(o.romaneio_num||''), o.invoice||'—', fmtD(o.sale_date), o.client_name||'—', o.driver||'—', o.plate||'—', o.product_name||'—',
+            o.weight_tons?parseFloat(o.weight_tons).toFixed(2):'—', o.volume_m3?vol.toFixed(1):'—',
+            unit>0?money(unit):'—', tot>0?money(tot):'—', o.payment_status==='pago'?'Pago':o.payment_status==='pendente'?'Pend.':'—']
+        }),
+        theme:'striped', headStyles:{fillColor:[30,58,110]}, styles:{fontSize:6.5},
       })
       y = (doc as any).lastAutoTable.finalY + 8; var motMap = {}; rep.forEach(function(o){ var k = o.driver || 'Nao informado'; if(!motMap[k]) motMap[k]={cargas:0,tons:0,m3:0}; motMap[k].cargas++; motMap[k].tons += parseFloat(o.weight_tons)||0; motMap[k].m3 += parseFloat(o.volume_m3)||0; }); var motRows = Object.keys(motMap).map(function(k){ var d=motMap[k]; return [k, String(d.cargas), d.tons.toFixed(3), d.m3.toFixed(2), (d.cargas>0?(d.tons/d.cargas):0).toFixed(2)]; }).sort(function(a,b){return parseFloat(b[2])-parseFloat(a[2]);}); if(motRows.length>0){ autoTable(doc, { startY: y, head: [['Motorista','Viagens','Toneladas','m3','Media t/viagem']], body: motRows, theme:'grid', headStyles:{fillColor:[34,197,94]}, styles:{fontSize:8} }); }
       // -- Conta Corrente + Recebimentos: SÓ quando filtrado por um parceiro (cliente) --
@@ -1104,15 +1110,16 @@ export default function SalesPage({ profile, can }: Props) {
             <>
               <div style={{fontSize:'10px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'6px'}}>📦 Por Produto</div>
               <div className="rounded-xl overflow-hidden mb-3" style={{border:'1px solid var(--bd)'}}>
-                <div className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 36px 56px 52px 76px',background:'var(--s2)',fontSize:'9px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase'}}>
-                  <span>Produto</span><span style={{textAlign:'right'}}>Qtd</span><span style={{textAlign:'right'}}>Ton</span><span style={{textAlign:'right'}}>m³</span><span style={{textAlign:'right'}}>Valor</span>
+                <div className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 32px 50px 48px 64px 76px',background:'var(--s2)',fontSize:'9px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase'}}>
+                  <span>Produto</span><span style={{textAlign:'right'}}>Qtd</span><span style={{textAlign:'right'}}>Ton</span><span style={{textAlign:'right'}}>m³</span><span style={{textAlign:'right'}}>R$/m³</span><span style={{textAlign:'right'}}>Valor</span>
                 </div>
                 {prodRows.map((x,i)=>(
-                  <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 36px 56px 52px 76px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
+                  <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 32px 50px 48px 64px 76px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
                     <span style={{fontWeight:700}}>{x.nome}</span>
                     <span style={{textAlign:'right',color:'var(--t2)'}}>{x.qtd}</span>
                     <span style={{textAlign:'right',color:'var(--cy)'}}>{x.tons.toFixed(1)}</span>
                     <span style={{textAlign:'right',color:'var(--gn)'}}>{x.m3.toFixed(1)}</span>
+                    <span style={{textAlign:'right',color:'var(--t2)'}}>{x.m3>0&&x.val>0?money(x.val/x.m3).replace('R$ ',''):'—'}</span>
                     <span style={{textAlign:'right',color:'#f97316',fontWeight:700}}>{x.val>0?money(x.val).replace('R$ ',''):'—'}</span>
                   </div>
                 ))}
@@ -1120,15 +1127,16 @@ export default function SalesPage({ profile, can }: Props) {
 
               <div style={{fontSize:'10px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'6px'}}>🤝 Por Cliente</div>
               <div className="rounded-xl overflow-hidden mb-3" style={{border:'1px solid var(--bd)'}}>
-                <div className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 36px 56px 52px 76px',background:'var(--s2)',fontSize:'9px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase'}}>
-                  <span>Cliente</span><span style={{textAlign:'right'}}>Qtd</span><span style={{textAlign:'right'}}>Ton</span><span style={{textAlign:'right'}}>m³</span><span style={{textAlign:'right'}}>Valor</span>
+                <div className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 32px 50px 48px 64px 76px',background:'var(--s2)',fontSize:'9px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase'}}>
+                  <span>Cliente</span><span style={{textAlign:'right'}}>Qtd</span><span style={{textAlign:'right'}}>Ton</span><span style={{textAlign:'right'}}>m³</span><span style={{textAlign:'right'}}>R$/m³</span><span style={{textAlign:'right'}}>Valor</span>
                 </div>
                 {cliRows.map((x,i)=>(
-                  <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 36px 56px 52px 76px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
+                  <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 32px 50px 48px 64px 76px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
                     <span style={{fontWeight:700}}>{x.nome}</span>
                     <span style={{textAlign:'right',color:'var(--t2)'}}>{x.qtd}</span>
                     <span style={{textAlign:'right',color:'var(--cy)'}}>{x.tons.toFixed(1)}</span>
                     <span style={{textAlign:'right',color:'var(--gn)'}}>{x.m3.toFixed(1)}</span>
+                    <span style={{textAlign:'right',color:'var(--t2)'}}>{x.m3>0&&x.val>0?money(x.val/x.m3).replace('R$ ',''):'—'}</span>
                     <span style={{textAlign:'right',color:'#f97316',fontWeight:700}}>{x.val>0?money(x.val).replace('R$ ',''):'—'}</span>
                   </div>
                 ))}
