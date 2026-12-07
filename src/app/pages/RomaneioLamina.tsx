@@ -12,6 +12,9 @@ const n3 = (v:number)=> (Number(v)||0).toLocaleString('pt-BR',{minimumFractionDi
 // aceita vírgula OU ponto (operador digita 2,6 no tablet)
 const num = (v:any)=> parseFloat(String(v==null?'':v).replace(',', '.')) || 0
 
+// Preço de saída da lâmina (R$ por m³ da carga total). Altere aqui se mudar o valor.
+const PRECO_LAMINA_M3 = 800
+
 // Os 4 tipos (iguais à Produção). capa/capinha usam folhas; retalho/aprov. usam altura.
 const TIPOS = [
   { cat:'capa',           label:'CAPA',           cor:'#2f9e5a' },
@@ -169,7 +172,8 @@ export default function RomaneioLamina({ profile }: Props) {
         await supabase.from('sales_orders').update({
           sale_date: cab.data, client_id: cab.cliente_id, client_name: cli.nome_razao,
           product_id: prodLaminaId, product_name: prodLaminaNome,
-          volume_m3: cargaTotal, plate: (cab.placa||'').toUpperCase()||'—', driver: cab.motorista||'—',
+          volume_m3: cargaTotal, unit_price: PRECO_LAMINA_M3, total_value: cargaTotal * PRECO_LAMINA_M3,
+          plate: (cab.placa||'').toUpperCase()||'—', driver: cab.motorista||'—',
           notes: `Romaneio lâmina #${numero} · lâmina ${n3(totalLamina)} + retalho ${n3(totalRetalho)} m³`,
           updated_by: profile?.display_name,
         }).eq('id', editSaleId)
@@ -177,7 +181,8 @@ export default function RomaneioLamina({ profile }: Props) {
         const { data: venda } = await supabase.from('sales_orders').insert({
           sale_date: cab.data, client_id: cab.cliente_id, client_name: cli.nome_razao,
           product_id: prodLaminaId, product_name: prodLaminaNome,
-          volume_m3: cargaTotal, plate: (cab.placa||'').toUpperCase()||'—',
+          volume_m3: cargaTotal, unit_price: PRECO_LAMINA_M3, total_value: cargaTotal * PRECO_LAMINA_M3,
+          plate: (cab.placa||'').toUpperCase()||'—',
           driver: cab.motorista||'—', status:'active', romaneio_num: numero,
           notes: `Romaneio lâmina #${numero} · lâmina ${n3(totalLamina)} + retalho ${n3(totalRetalho)} m³`,
           created_by: profile?.display_name||'', created_by_id: profile?.id||null, company_id: cid,
