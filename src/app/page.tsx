@@ -331,7 +331,7 @@ export default function App() {
     { id:'g_prod',   label:'Produção',   icon:'🏭', filhos:['production','wood','romlamina','fuel'] as Page[] },
     { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','pdv','estoque','parts','cadastros'] as Page[] },
     { id:'g_log',    label:'Logística',  icon:'🚚', filhos:['transportadora','frete'] as Page[] },
-    { id:'g_fin',    label:'Financeiro', icon:'💰', filhos:['finance','fluxo','reports'] as Page[] },
+    { id:'g_fin',    label:'Financeiro', icon:'💰', filhos:['finance','fluxo'] as Page[] },
     { id:'g_ger',    label:'Gerencial',  icon:'📊', filhos:['bi','gerencial','historico','qr'] as Page[] },
     { id:'g_adm',    label:'Admin',      icon:'⚙️', filhos:['users','superadmin','settings','config'] as Page[] },
   ]
