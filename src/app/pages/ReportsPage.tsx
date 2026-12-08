@@ -342,7 +342,7 @@ export default function ReportsPage({ profile, can }: Props) {
         let qVendas = supabase.from('sales_orders').select('*').ilike('client_name', parceiroNome).eq('status','active').order('sale_date',{ascending:true})
         if (dateFrom) qVendas = qVendas.gte('sale_date', dateFrom)
         if (dateTo)   qVendas = qVendas.lte('sale_date', dateTo)
-        let qSaldo = supabase.from('v_saldo_parceiro').select('*').eq('parceiro', nomeUpper)
+        let qSaldo = supabase.from('v_saldo_unificado').select('*').eq('parceiro', nomeUpper)
         let qRecebido = supabase.from('client_payments').select('*').ilike('client_name', parceiroNome).order('payment_date',{ascending:true})
         if (dateFrom) qRecebido = qRecebido.gte('payment_date', dateFrom)
         if (dateTo)   qRecebido = qRecebido.lte('payment_date', dateTo)
@@ -518,11 +518,18 @@ export default function ReportsPage({ profile, can }: Props) {
         y += 5
         doc.setFontSize(9); doc.setTextColor(20,20,20)
         if (saldo) {
+          const freteDev = +saldo.frete_devido||0
+          const fretePg  = +saldo.frete_pago||0
+          // total_pago da view já inclui o frete pago; mostra só a parte que não é frete
+          const pagoSemFrete = (+saldo.total_pago||0) - fretePg
+          // débitos extras da view já incluem o frete devido; mostra só a parte que não é frete
+          const debitosSemFrete = (+saldo.debitos_extras||0) - freteDev
           const linhas = [
             `Total Compras: R$ ${fmtR(+saldo.total_compras||0)}`,
             `Total Vendas: R$ ${fmtR(+saldo.total_vendas||0)}`,
-            `Recebido: R$ ${fmtR(+saldo.total_recebido||0)}  |  Pago: R$ ${fmtR(+saldo.total_pago||0)}`,
-            `Créditos: R$ ${fmtR(+saldo.total_creditos||0)}  |  Débitos: R$ ${fmtR(+saldo.total_debitos||0)}`,
+            `Recebido: R$ ${fmtR(+saldo.total_recebido||0)}  |  Pago: R$ ${fmtR(pagoSemFrete)}`,
+            `Créditos: R$ ${fmtR(+saldo.creditos_extras||0)}  |  Débitos: R$ ${fmtR(debitosSemFrete)}`,
+            `Frete devido: R$ ${fmtR(freteDev)}  |  Frete pago: R$ ${fmtR(fretePg)}`,
           ]
           linhas.forEach(l => { doc.text(l, 12, y); y += 5 })
           doc.setFont('helvetica','bold'); doc.setFontSize(11)
