@@ -353,7 +353,18 @@ export default function ReportsPage({ profile, can }: Props) {
         if (dateFrom) qAjustes = qAjustes.gte('adj_date', dateFrom)
         if (dateTo)   qAjustes = qAjustes.lte('adj_date', dateTo)
 
-        const [rCompras, rWood, rVendas, rSaldo, rRecebido, rPago, rAjustes] = await Promise.all([qCompras, qWood, qVendas, qSaldo, qRecebido, qPago, qAjustes])
+        // ── Fretes onde ESTE parceiro é a transportadora (vendas/madeira/avulsos) ──
+        let qFreteVen = supabase.from('sales_orders').select('sale_date,client_name,frete_total,weight_tons').ilike('transportadora_nome', parceiroNome).eq('status','active').gt('frete_total',0)
+        if (dateFrom) qFreteVen = qFreteVen.gte('sale_date', dateFrom)
+        if (dateTo)   qFreteVen = qFreteVen.lte('sale_date', dateTo)
+        let qFreteMad = supabase.from('wood_entries').select('data_entrada,wood_class,frete_total,weight_tons').ilike('transportadora_nome', parceiroNome).gt('frete_total',0)
+        if (dateFrom) qFreteMad = qFreteMad.gte('data_entrada', dateFrom)
+        if (dateTo)   qFreteMad = qFreteMad.lte('data_entrada', dateTo)
+        let qFreteAvu = supabase.from('fretes_avulsos').select('data,descricao,frete_total,weight_tons').ilike('transportadora_nome', parceiroNome).gt('frete_total',0)
+        if (dateFrom) qFreteAvu = qFreteAvu.gte('data', dateFrom)
+        if (dateTo)   qFreteAvu = qFreteAvu.lte('data', dateTo)
+
+        const [rCompras, rWood, rVendas, rSaldo, rRecebido, rPago, rAjustes, rFreteVen, rFreteMad, rFreteAvu] = await Promise.all([qCompras, qWood, qVendas, qSaldo, qRecebido, qPago, qAjustes, qFreteVen, qFreteMad, qFreteAvu])
         const ajustes = rAjustes.data || []
         // compras: usa wood_entries (madeira pura) quando houver; tiquete só se não houver
         // entrada de madeira — mesma regra da v_conta_corrente corrigida.
@@ -507,6 +518,37 @@ export default function ReportsPage({ profile, can }: Props) {
             headStyles: { fillColor:[249,115,22], textColor:[255,255,255] },
             footStyles: { fillColor:[249,115,22], textColor:[255,255,255], fontStyle:'bold' },
             alternateRowStyles: { fillColor:[241,245,249] },
+          })
+          y = (doc as any).lastAutoTable.finalY + 10
+        }
+
+        // ── Seção: Fretes do Parceiro (como transportadora) ──
+        const fretes: {data:string; cliente:string; valor:number; ton:number}[] = []
+        ;(rFreteVen.data||[]).forEach((f:any)=> fretes.push({ data:f.sale_date, cliente:f.client_name||'-', valor:+f.frete_total||0, ton:+f.weight_tons||0 }))
+        ;(rFreteMad.data||[]).forEach((f:any)=> fretes.push({ data:f.data_entrada, cliente:(f.wood_class?('MADEIRA '+f.wood_class):'MADEIRA'), valor:+f.frete_total||0, ton:+f.weight_tons||0 }))
+        ;(rFreteAvu.data||[]).forEach((f:any)=> fretes.push({ data:f.data, cliente:f.descricao||'FRETE AVULSO', valor:+f.frete_total||0, ton:+f.weight_tons||0 }))
+        fretes.sort((a,b)=> (a.data||'').localeCompare(b.data||''))
+        if (fretes.length > 0) {
+          if (y > 240) { doc.addPage(); y = 20 }
+          doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(245,158,11)
+          doc.text(`Fretes do Parceiro (${fretes.length})`, 12, y)
+          const totFreteVal = fretes.reduce((s,f)=>s+f.valor,0)
+          const totFreteTon = fretes.reduce((s,f)=>s+f.ton,0)
+          autoTable(doc, {
+            startY: y + 3,
+            head: [['Data','Cliente','Valor Frete','Tonelada']],
+            body: fretes.map(f => [
+              f.data ? new Date(f.data+'T00:00:00').toLocaleDateString('pt-BR') : '-',
+              f.cliente,
+              'R$ ' + f.valor.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),
+              f.ton.toFixed(2) + ' t',
+            ]),
+            foot: [['TOTAL','','R$ ' + totFreteVal.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), totFreteTon.toFixed(2)+' t']],
+            styles: { fontSize:7, cellPadding:2 },
+            headStyles: { fillColor:[245,158,11], textColor:[255,255,255] },
+            footStyles: { fillColor:[245,158,11], textColor:[255,255,255], fontStyle:'bold' },
+            alternateRowStyles: { fillColor:[241,245,249] },
+            columnStyles: { 2:{halign:'right'}, 3:{halign:'right'} },
           })
           y = (doc as any).lastAutoTable.finalY + 10
         }
