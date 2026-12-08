@@ -470,7 +470,14 @@ export default function App() {
           const aberto = grupoAberto===g.id
           const temAtiva = g.itens.some(i => i.id===page)  // destaca o grupo cuja aba está ativa
           return (
-            <button key={g.id} onClick={() => setGrupoAberto(aberto ? null : g.id)}
+            <button key={g.id} onClick={() => {
+                if (aberto) { setGrupoAberto(null) }
+                else {
+                  setGrupoAberto(g.id)
+                  // ao abrir o grupo, já mostra a 1ª sub-aba (se a aba atual não é do grupo)
+                  if (!g.itens.some(i => i.id===page) && g.itens[0]) setPage(g.itens[0].id)
+                }
+              }}
               className="flex-shrink-0 flex flex-col items-center justify-center gap-1 cursor-pointer relative"
               style={{
                 padding:'9px 15px', borderRadius:'11px',
@@ -497,7 +504,7 @@ export default function App() {
             {g.itens.map(n => {
               const on = page===n.id
               return (
-                <button key={n.id} onClick={() => { setPage(n.id); setGrupoAberto(null) }}
+                <button key={n.id} onClick={() => setPage(n.id)}
                   className="flex-shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
                   style={{
                     padding:'7px 13px', borderRadius:'9px',
