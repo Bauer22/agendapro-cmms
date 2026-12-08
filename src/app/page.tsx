@@ -85,6 +85,7 @@ export default function App() {
   const [profile, setProfile] = useState<UserProfile|null>(null)
   const [loading, setLoading] = useState(true)
   const [page, setPage]    = useState<Page>('dashboard')
+  const [grupoAberto, setGrupoAberto] = useState<string|null>(null)
   const [splashDone, setSplashDone] = useState(false)
   const [userModules, setUserModules] = useState<string[]>([])
   const [companyModules, setCompanyModules] = useState<string[]|null>(null)
@@ -322,6 +323,27 @@ export default function App() {
     return ['dashboard','os','pm','tasks'].includes(n.id)
   })
 
+  // ── GRUPOS DE MENU (abas e sub-abas) ──
+  // Cada grupo abre, ao clicar, as sub-abas que o usuário tem permissão.
+  // Abas fora de qualquer grupo (ex: Início, Tarefas) ficam soltas no menu.
+  const GRUPOS: { id:string; label:string; icon:string; filhos:Page[] }[] = [
+    { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','maint','pm','downtime','epi'] as Page[] },
+    { id:'g_prod',   label:'Produção',   icon:'🏭', filhos:['production','wood','romlamina','fuel'] as Page[] },
+    { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','pdv','estoque','parts','cadastros'] as Page[] },
+    { id:'g_log',    label:'Logística',  icon:'🚚', filhos:['transportadora','frete'] as Page[] },
+    { id:'g_fin',    label:'Financeiro', icon:'💰', filhos:['finance','fluxo','reports'] as Page[] },
+    { id:'g_ger',    label:'Gerencial',  icon:'📊', filhos:['bi','gerencial','historico','qr'] as Page[] },
+    { id:'g_adm',    label:'Admin',      icon:'⚙️', filhos:['users','superadmin','settings','config'] as Page[] },
+  ]
+  // ids que estão em algum grupo
+  const idsEmGrupos = new Set<string>(GRUPOS.flatMap(g => g.filhos as string[]))
+  // abas visíveis (já filtradas por permissão) que NÃO estão em grupo → ficam soltas
+  const avulsas = NAV.filter(n => !idsEmGrupos.has(n.id))
+  // para cada grupo, só os filhos que o usuário realmente vê
+  const gruposVisiveis = GRUPOS
+    .map(g => ({ ...g, itens: NAV.filter(n => (g.filhos as string[]).includes(n.id)) }))
+    .filter(g => g.itens.length > 0)
+
   const PageMap: Record<Page, React.ReactNode> = {
     dashboard:   <DashPage    profile={profile} can={can} onNavigate={setPage} />,
     os:          <OSPage      profile={profile} can={can} />,
@@ -421,10 +443,11 @@ export default function App() {
           .nav-ico{font-size:18px;line-height:1}
           .nav-ico svg{width:19px;height:19px}
         `}</style>
-        {NAV.map(n => {
+        {/* botão de aba (reutilizado por avulsas e sub-abas) */}
+        {avulsas.map(n => {
           const on = page===n.id
           return (
-            <button key={n.id} onClick={() => setPage(n.id)}
+            <button key={n.id} onClick={() => { setPage(n.id); setGrupoAberto(null) }}
               className="flex-shrink-0 flex flex-col items-center justify-center gap-1 cursor-pointer relative"
               style={{
                 padding:'9px 15px', borderRadius:'11px',
@@ -441,7 +464,59 @@ export default function App() {
             </button>
           )
         })}
+
+        {/* grupos: clicar abre/fecha as sub-abas */}
+        {gruposVisiveis.map(g => {
+          const aberto = grupoAberto===g.id
+          const temAtiva = g.itens.some(i => i.id===page)  // destaca o grupo cuja aba está ativa
+          return (
+            <button key={g.id} onClick={() => setGrupoAberto(aberto ? null : g.id)}
+              className="flex-shrink-0 flex flex-col items-center justify-center gap-1 cursor-pointer relative"
+              style={{
+                padding:'9px 15px', borderRadius:'11px',
+                background: (aberto||temAtiva) ? 'rgba(47,168,154,.14)' : 'transparent',
+                border: `1px solid ${(aberto||temAtiva) ? 'rgba(47,168,154,.5)' : 'transparent'}`,
+                color: (aberto||temAtiva) ? 'var(--cy)' : 'var(--t2)',
+                fontFamily:'Sora,system-ui,sans-serif', fontSize:'10px', fontWeight:700,
+                textTransform:'uppercase', letterSpacing:'.3px', minWidth:'64px',
+                transition:'all .18s'
+              }}>
+              <span className="nav-ico">{g.icon}</span>
+              <span>{g.label} {aberto?'▲':'▾'}</span>
+            </button>
+          )
+        })}
       </nav>
+
+      {/* SUB-ABAS do grupo aberto */}
+      {grupoAberto && (() => {
+        const g = gruposVisiveis.find(x => x.id===grupoAberto)
+        if (!g) return null
+        return (
+          <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s2)',borderBottom:'1px solid var(--bd)',gap:'3px',padding:'6px 8px'}}>
+            {g.itens.map(n => {
+              const on = page===n.id
+              return (
+                <button key={n.id} onClick={() => setPage(n.id)}
+                  className="flex-shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{
+                    padding:'7px 13px', borderRadius:'9px',
+                    background: on ? 'linear-gradient(135deg,var(--cy),var(--cy2))' : 'var(--s1)',
+                    border: `1px solid ${on ? 'var(--cy)' : 'var(--bd)'}`,
+                    boxShadow: on ? '0 4px 12px -3px rgba(47,168,154,.45)' : 'none',
+                    color: on ? '#fff' : 'var(--t2)',
+                    fontFamily:'Sora,system-ui,sans-serif', fontSize:'10px', fontWeight:700,
+                    textTransform:'uppercase', letterSpacing:'.3px',
+                    transition:'all .18s'
+                  }}>
+                  <span className="nav-ico" style={{fontSize:'14px'}}>{n.icon}</span>
+                  <span>{n.label}</span>
+                </button>
+              )
+            })}
+          </nav>
+        )
+      })()}
 
       {/* CONTENT */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden" style={{WebkitOverflowScrolling:'touch',paddingBottom:'calc(var(--sab) + 12px)'}}>
