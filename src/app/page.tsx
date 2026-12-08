@@ -77,7 +77,7 @@ import BIPage          from '@/app/pages/BIPage'
 import PortalCliente   from '@/app/pages/PortalCliente'
 import AlertBell       from '@/components/AlertBell'
 
-type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'|'fluxo'|'bi'
+type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'|'fluxo'|'bi'|'cad_clientes'|'cad_fornecedores'|'cad_transp'|'cad_motoristas'|'cad_veiculos'
 
 
 export default function App() {
@@ -260,6 +260,11 @@ export default function App() {
     {id:'tasks' as Page,      label:'Tarefas',     icon:IC.task},
     // {id:'parts' as Page,      label:'Peças',       icon:IC.parts},  // agora dentro de Estoque (sub-aba 🔧 Peças)
     {id:'cadastros' as Page,  label:'Cadastros',   icon:<span>👥</span>},
+    {id:'cad_clientes' as Page,     label:'Clientes',       icon:<span>🤝</span>, perm:'cadastros'},
+    {id:'cad_fornecedores' as Page, label:'Fornecedores',   icon:<span>🏭</span>, perm:'cadastros'},
+    {id:'cad_transp' as Page,       label:'Transportadoras',icon:<span>🚛</span>, perm:'cadastros'},
+    {id:'cad_motoristas' as Page,   label:'Motoristas',     icon:<span>🧑‍✈️</span>, perm:'cadastros'},
+    {id:'cad_veiculos' as Page,     label:'Veículos',       icon:<span>🚚</span>, perm:'cadastros'},
     {id:'downtime' as Page,   label:'Paradas',     icon:IC.down},
     {id:'finance' as Page,    label:'Financeiro',  icon:IC.fin},
     {id:'fluxo' as Page,      label:'Fluxo de Caixa', icon:<span>💰</span>},
@@ -292,18 +297,20 @@ export default function App() {
   ]
 
   const NAV = ALL_NAV.filter(n => {
+    // id usado para PERMISSÃO: sub-abas virtuais (ex: cad_clientes) herdam de 'cadastros'
+    const pid = n.perm || n.id
     if (profile?.role === 'superadmin') return true
-    if (n.id === 'superadmin' || n.id === 'config') return false  // só superadmin (tratado acima)
+    if (pid === 'superadmin' || pid === 'config') return false  // só superadmin (tratado acima)
     // Enforcement por empresa: se a empresa tem módulos configurados,
     // o módulo precisa estar liberado (superadmin ignora essa regra).
-    if (companyModules !== null && !companyModules.includes(n.id) && n.id !== 'dashboard') return false
+    if (companyModules !== null && !companyModules.includes(pid) && pid !== 'dashboard') return false
 
     // ── Permissões por USUÁRIO (botão 🔧 na tela de usuários) MANDAM ──
     // Se este usuário tem permissões próprias cadastradas (user_permissions),
     // elas têm prioridade sobre o cargo. 'dashboard' é sempre liberado.
     if (userModules.length > 0) {
-      if (n.id === 'dashboard') return true
-      return userModules.includes(n.id)
+      if (pid === 'dashboard') return true
+      return userModules.includes(pid)
     }
 
     // ── Permissões de abas por PERFIL/CARGO (tabela role_modules) ──
@@ -312,27 +319,27 @@ export default function App() {
     const dbMods = roleModules[profile?.role || '']
     if (dbMods && dbMods.length > 0) {
       if (dbMods.includes('*')) return true
-      if (n.id === 'dashboard') return true
-      return dbMods.includes(n.id)
+      if (pid === 'dashboard') return true
+      return dbMods.includes(pid)
     }
 
     // ── Fallback (sem nenhuma config): comportamento antigo ──
     if (profile?.role === 'admin') return true
     const roleMods = ROLE_MODULES[profile?.role || '']
-    if (roleMods) return roleMods.includes(n.id)
-    return ['dashboard','os','pm','tasks'].includes(n.id)
+    if (roleMods) return roleMods.includes(pid)
+    return ['dashboard','os','pm','tasks'].includes(pid)
   })
 
   // ── GRUPOS DE MENU (abas e sub-abas) ──
   // Cada grupo abre, ao clicar, as sub-abas que o usuário tem permissão.
   // Abas fora de qualquer grupo (ex: Início, Tarefas) ficam soltas no menu.
   const GRUPOS: { id:string; label:string; icon:string; filhos:Page[] }[] = [
-    { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','maint','pm','downtime','epi'] as Page[] },
-    { id:'g_prod',   label:'Produção',   icon:'🏭', filhos:['production','wood','romlamina','fuel'] as Page[] },
-    { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','pdv','estoque','parts','cadastros'] as Page[] },
-    { id:'g_log',    label:'Logística',  icon:'🚚', filhos:['transportadora','frete'] as Page[] },
+    { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','maint','pm','downtime','epi','qr'] as Page[] },
+    { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','romlamina','wood','pdv'] as Page[] },
+    { id:'g_cad',    label:'Cadastros',  icon:'👥', filhos:['cad_clientes','cad_fornecedores','cad_transp','cad_motoristas','cad_veiculos','cadastros'] as Page[] },
+    { id:'g_log',    label:'Logística',  icon:'🚚', filhos:['transportadora','frete','fuel'] as Page[] },
     { id:'g_fin',    label:'Financeiro', icon:'💰', filhos:['finance','fluxo'] as Page[] },
-    { id:'g_ger',    label:'Gerencial',  icon:'📊', filhos:['bi','gerencial','historico','qr'] as Page[] },
+    { id:'g_ger',    label:'Gerencial',  icon:'📊', filhos:['bi','gerencial','historico'] as Page[] },
     { id:'g_adm',    label:'Admin',      icon:'⚙️', filhos:['users','superadmin','settings','config'] as Page[] },
   ]
   // ids que estão em algum grupo
@@ -374,6 +381,11 @@ export default function App() {
     wood:        <WoodPage        profile={profile} can={can} />,
     frete:       <FretePage       profile={profile} />,
     cadastros:   <CadastrosPage   profile={profile} can={can} />,
+    cad_clientes:     <CadastrosPage profile={profile} can={can} filtroInicial="cliente" />,
+    cad_fornecedores: <CadastrosPage profile={profile} can={can} filtroInicial="fornecedor" />,
+    cad_transp:       <CadastrosPage profile={profile} can={can} filtroInicial="transportador" />,
+    cad_motoristas:   <CadastrosPage profile={profile} can={can} filtroInicial="motorista" />,
+    cad_veiculos:     <CadastrosPage profile={profile} can={can} abaInicial="veiculos" />,
     fuel:        <FuelPage        profile={profile} can={can} />,
     production:  <ProductionPage  profile={profile} can={can} />,
     gerencial:   <GerencialPage   profile={profile} can={can} />,
