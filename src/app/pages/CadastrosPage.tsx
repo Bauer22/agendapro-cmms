@@ -5,7 +5,7 @@ import { Btn, Modal, Input, Select, SH, Empty, Badge, Textarea, useConfirm } fro
 import toast from 'react-hot-toast'
 import type { UserProfile } from '@/types'
 
-interface Props { profile: UserProfile|null; can:(p:string)=>boolean }
+interface Props { profile: UserProfile|null; can:(p:string)=>boolean; filtroInicial?:Filter; abaInicial?:Tab }
 
 type Tab = 'pessoas'|'veiculos'
 type Filter = 'all'|'fornecedor'|'cliente'|'motorista'|'funcionario'|'transportador'|'inativo'
@@ -24,13 +24,13 @@ function maskPlate(v: string) {
   return v.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7)
 }
 
-export default function CadastrosPage({ profile, can }: Props) {
-  const [tab, setTab]       = useState<Tab>('pessoas')
+export default function CadastrosPage({ profile, can, filtroInicial, abaInicial }: Props) {
+  const [tab, setTab]       = useState<Tab>(abaInicial || 'pessoas')
   const [items, setItems]   = useState<any[]>([])
   const [veiculos, setVeiculos] = useState<any[]>([])
   const [transportadores, setTransportadores] = useState<any[]>([])
   const [motoristas, setMotoristas] = useState<any[]>([])
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filter, setFilter] = useState<Filter>(filtroInicial || 'all')
   const [search, setSearch] = useState('')
   const [modal, setModal]   = useState(false)
   const [vModal, setVModal] = useState(false)
