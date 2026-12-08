@@ -493,11 +493,11 @@ export default function App() {
         const g = gruposVisiveis.find(x => x.id===grupoAberto)
         if (!g) return null
         return (
-          <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s2)',borderBottom:'1px solid var(--bd)',gap:'3px',padding:'6px 8px'}}>
+          <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s2)',borderBottom:'1px solid var(--bd)',gap:'3px',padding:'6px 8px',justifyContent:'safe center'}}>
             {g.itens.map(n => {
               const on = page===n.id
               return (
-                <button key={n.id} onClick={() => setPage(n.id)}
+                <button key={n.id} onClick={() => { setPage(n.id); setGrupoAberto(null) }}
                   className="flex-shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
                   style={{
                     padding:'7px 13px', borderRadius:'9px',
