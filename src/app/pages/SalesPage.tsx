@@ -681,19 +681,20 @@ export default function SalesPage({ profile, can }: Props) {
               money(Number(s.total_compras)||0),
               money(Number(s.total_pago)||0),
               money(Number(s.frete_devido)||0),
+              money(Number(s.frete_pago)||0),
               money(Number(s.saldo_final)||0),
               s.situacao || '-'
             ];
           });
           autoTable(doc, {
             startY: y + 3,
-            head: [['Parceiro','Vendas','Recebido','Compras','Pago','Frete devido','Saldo','Situacao']],
+            head: [['Parceiro','Vendas','Recebido','Compras','Pago','Frete devido','Frete pago','Saldo','Situacao']],
             body: ccRows,
             theme:'grid',
-            headStyles:{fillColor:[249,115,22],fontSize:7},
+            headStyles:{fillColor:[249,115,22],fontSize:6.5},
             bodyStyles:{textColor:[20,20,20]},
-            styles:{fontSize:7},
-            columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'},6:{halign:'right'}}
+            styles:{fontSize:6.5},
+            columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'},6:{halign:'right'},7:{halign:'right'}}
           });
           y = (doc as any).lastAutoTable.finalY + 8;
         } else {
@@ -795,7 +796,7 @@ export default function SalesPage({ profile, can }: Props) {
                     )}
 
                     {/* Coluna a pagar */}
-                    {(+s.total_compras > 0 || +s.debitos_extras > 0) && (
+                    {(+s.total_compras > 0 || +s.debitos_extras > 0 || +s.frete_pago > 0) && (
                       <>
                         <div style={{fontSize:'8px',fontWeight:700,color:'var(--rd)',textTransform:'uppercase',letterSpacing:'.5px',marginTop:'6px',marginBottom:'2px'}}>
                           ▼ Nós devemos
@@ -806,16 +807,32 @@ export default function SalesPage({ profile, can }: Props) {
                             <span style={{fontWeight:600,color:'var(--rd)'}}>{money(+s.total_compras)}</span>
                           </div>
                         )}
-                        {+s.debitos_extras > 0 && (
+                        {+s.frete_devido > 0 && (
                           <div className="flex justify-between py-0.5" style={{fontSize:'11px'}}>
-                            <span style={{color:'var(--t3)'}}>⚖️ Pesagens / outros</span>
-                            <span style={{fontWeight:600,color:'var(--rd)'}}>{money(+s.debitos_extras)}</span>
+                            <span style={{color:'var(--t3)'}}>🚚 Frete devido</span>
+                            <span style={{fontWeight:600,color:'var(--rd)'}}>{money(+s.frete_devido)}</span>
                           </div>
                         )}
-                        <div className="flex justify-between py-0.5" style={{fontSize:'11px'}}>
-                          <span style={{color:'var(--t3)'}}>💸 Pago</span>
-                          <span style={{fontWeight:600,color:'var(--gn)'}}>− {money(+s.total_pago)}</span>
-                        </div>
+                        {/* "Pesagens/outros" = débitos extras SEM o frete (que já é mostrado acima) */}
+                        {(+s.debitos_extras - +s.frete_devido) > 0.005 && (
+                          <div className="flex justify-between py-0.5" style={{fontSize:'11px'}}>
+                            <span style={{color:'var(--t3)'}}>⚖️ Pesagens / outros</span>
+                            <span style={{fontWeight:600,color:'var(--rd)'}}>{money(+s.debitos_extras - +s.frete_devido)}</span>
+                          </div>
+                        )}
+                        {+s.frete_pago > 0 && (
+                          <div className="flex justify-between py-0.5" style={{fontSize:'11px'}}>
+                            <span style={{color:'var(--t3)'}}>🚚 Frete pago</span>
+                            <span style={{fontWeight:600,color:'var(--gn)'}}>− {money(+s.frete_pago)}</span>
+                          </div>
+                        )}
+                        {/* "Pago" = total pago SEM o frete pago (que já é mostrado acima) */}
+                        {(+s.total_pago - +s.frete_pago) > 0.005 && (
+                          <div className="flex justify-between py-0.5" style={{fontSize:'11px'}}>
+                            <span style={{color:'var(--t3)'}}>💸 Pago</span>
+                            <span style={{fontWeight:600,color:'var(--gn)'}}>− {money(+s.total_pago - +s.frete_pago)}</span>
+                          </div>
+                        )}
                         <div className="flex justify-between py-0.5" style={{fontSize:'11px',fontWeight:700}}>
                           <span style={{color:'var(--t2)'}}>= A pagar</span>
                           <span style={{color:'var(--rd)'}}>{money(+s.a_pagar)}</span>
