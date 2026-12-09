@@ -130,7 +130,7 @@ export function Modal({ open, onClose, title, children, footer }: any) {
   return (
     <div style={{position:'fixed',inset:0,zIndex:100,display:'flex',alignItems:'flex-end',justifyContent:'center',padding:'0'}}>
       <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.35)',backdropFilter:'blur(4px)'}} onClick={onClose}/>
-      <div style={{position:'relative',zIndex:1,background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'20px 20px 0 0',width:'100%',maxWidth:'520px',maxHeight:'calc(100dvh - var(--sat, 0px) - 12px)',display:'flex',flexDirection:'column',boxShadow:'0 -8px 40px rgba(0,0,0,.2)'}}>
+      <div style={{position:'relative',zIndex:1,background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'20px 20px 0 0',width:'100%',maxWidth:'520px',maxHeight:'calc(100dvh - var(--sat, 0px) - 160px)',marginTop:'calc(var(--sat, 0px) + 160px)',display:'flex',flexDirection:'column',boxShadow:'0 -8px 40px rgba(0,0,0,.25)'}}>
         <div style={{position:'absolute',top:0,left:0,right:0,height:'2px',background:'linear-gradient(90deg,transparent,var(--cy),transparent)',borderRadius:'20px 20px 0 0'}}/>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'16px 20px 12px',flexShrink:0}}>
           <div style={{fontSize:'14px',fontWeight:700,color:'var(--t1)'}}>{title}</div>
