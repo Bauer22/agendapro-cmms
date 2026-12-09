@@ -26,11 +26,22 @@ export default function PainelProducaoDia() {
     setLoading(true)
     const hoje = diaISO(new Date())
     const ini = diaISO(new Date(Date.now() - 6*86400000))  // últimos 7 dias
-    const [ph, ps] = await Promise.all([
+    const [ph, ps, pr] = await Promise.all([
       supabase.from('producao_pacotes').select('*').eq('dia',hoje).order('created_at',{ascending:true}),
       supabase.from('producao_pacotes').select('dia,volume_m3,created_at').gte('dia',ini).lte('dia',hoje),
+      // renda do dia = tanque ÷ produzido (production_records)
+      supabase.from('production_records').select('prod_date,tank_m3,produced_m3').gte('prod_date',ini).lte('prod_date',hoje),
     ])
     setPacotesHoje(ph.data||[])
+
+    // renda por dia (soma do tanque ÷ soma do produzido no dia)
+    const rendaByDia:Record<string,{tank:number;prod:number}> = {}
+    ;(pr.data||[]).forEach((r:any)=>{
+      const k=r.prod_date
+      if(!rendaByDia[k]) rendaByDia[k]={tank:0,prod:0}
+      rendaByDia[k].tank += (+r.tank_m3||0)
+      rendaByDia[k].prod += (+r.produced_m3||0)
+    })
 
     // agrega por dia
     const byDia:Record<string,{total:number;times:number[]}> = {}
@@ -49,7 +60,9 @@ export default function PainelProducaoDia() {
         b.times.sort((a,b2)=>a-b2)
         media = ((b.times[b.times.length-1]-b.times[0])/60000)/(b.times.length-1)
       }
-      dias.push({ dia:k, total_m3:b?b.total:0, media_min:media })
+      const rd = rendaByDia[k]
+      const renda = (rd && rd.prod>0) ? rd.tank/rd.prod : null
+      dias.push({ dia:k, total_m3:b?b.total:0, media_min:media, renda })
     }
     setSemana(dias)
     setUltima(new Date())
@@ -69,16 +82,16 @@ export default function PainelProducaoDia() {
   const mediaMin = times.length>1 ? ((times[times.length-1]-times[0])/60000)/(times.length-1) : null
 
   // Gráfico de barras SVG com grid, gradiente e número dentro da área (não estoura).
-  const Bar = ({dados, valorDe, fmt, grad, corLinha}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;grad:string;corLinha:string}) => {
+  const Bar = ({dados, valorDe, fmt, sub, grad, corLinha}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;grad:string;corLinha:string}) => {
     const max = Math.max(1, ...dados.map(valorDe))
-    const W = 1000, H = 150, padT = 16, padB = 22, padL = 4
+    const W = 1000, H = 160, padT = 30, padB = 22, padL = 4
     const alt = H - padT - padB
     const n = dados.length || 1
     const slot = (W - padL) / n
     const bw = Math.min(slot * 0.6, 95)
     const linhas = 4
     return (
-      <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',height:'auto',maxHeight:'180px',display:'block'}}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',height:'auto',maxHeight:'190px',display:'block'}}>
         {/* grid horizontal */}
         {Array.from({length:linhas+1},(_,k)=>{
           const y = padT + (alt/linhas)*k
@@ -92,7 +105,8 @@ export default function PainelProducaoDia() {
           return (
             <g key={i}>
               {v>0 && <rect x={x} y={y} width={bw} height={h} fill={grad} rx="3" />}
-              {v>0 && <text x={x+bw/2} y={y-4} fontSize="13" fontWeight="700" fill="var(--t2)" textAnchor="middle">{fmt(d)}</text>}
+              {v>0 && <text x={x+bw/2} y={y-16} fontSize="13" fontWeight="700" fill="var(--t2)" textAnchor="middle">{fmt(d)}</text>}
+              {v>0 && sub && sub(d) && <text x={x+bw/2} y={y-4} fontSize="10.5" fontWeight="600" fill="#a78bfa" textAnchor="middle">{sub(d)}</text>}
               <text x={x+bw/2} y={H-7} fontSize="12" fill="var(--t3)" textAnchor="middle">{labelDia(d.dia)}</text>
             </g>
           )
@@ -156,7 +170,7 @@ export default function PainelProducaoDia() {
 
       {/* Gráfico produção semanal */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — 7 dias</div>
-      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} grad="url(#gProd)" corLinha="#22c55e" />
+      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} grad="url(#gProd)" corLinha="#22c55e" />
 
       {/* Gráfico tempo médio entre pacotes */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — 7 dias</div>
