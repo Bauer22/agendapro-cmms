@@ -360,9 +360,6 @@ export default function ProductionPage({ profile, can }: Props) {
       autoTable(doc, {
         startY: 30, head: [['Indicador','Valor']],
         body: [
-          ['Entrada total de madeira (período)', `${totalWoodTons.toFixed(3)} t`],
-          ['Valor total da madeira', money(totalWoodVal)],
-          ['Custo médio por tonelada', money(avgTonPrice)],
           ['Total m³ tanque', `${repTank.toFixed(3)} m³`],
           ['Equivalente em toneladas (÷1,4)', `${repTons.toFixed(3)} t`],
           ['Total m³ produzidos', `${repProd.toFixed(3)} m³`],
@@ -542,10 +539,6 @@ export default function ProductionPage({ profile, can }: Props) {
                 💰 CUSTO DE PRODUÇÃO
               </div>
               {[
-                ['Entrada total de madeira', `${totalWoodTons.toFixed(3)} t`, 'var(--t1)'],
-                ['Valor total da madeira', money(totalWoodVal), 'var(--t1)'],
-                ['Custo médio por tonelada', money(avgTonPrice), 'var(--cy)'],
-                ['—', '', ''],
                 ['Total m³ tanque', `${repTank.toFixed(3)} m³`, 'var(--t1)'],
                 ['Equivalente em toneladas (÷1,4)', `${repTons.toFixed(3)} t`, 'var(--t1)'],
                 ['Total m³ produzidos', `${repProd.toFixed(3)} m³`, 'var(--gn)'],
