@@ -71,14 +71,14 @@ export default function PainelProducaoDia() {
   // Gráfico de barras SVG com grid, gradiente e número dentro da área (não estoura).
   const Bar = ({dados, valorDe, fmt, grad, corLinha}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;grad:string;corLinha:string}) => {
     const max = Math.max(1, ...dados.map(valorDe))
-    const W = 700, H = 150, padT = 16, padB = 20, padL = 4
+    const W = 1000, H = 150, padT = 16, padB = 22, padL = 4
     const alt = H - padT - padB
     const n = dados.length || 1
     const slot = (W - padL) / n
-    const bw = Math.min(slot * 0.62, 70)
+    const bw = Math.min(slot * 0.6, 95)
     const linhas = 4
     return (
-      <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',height:'auto',display:'block'}}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',height:'auto',maxHeight:'180px',display:'block'}}>
         {/* grid horizontal */}
         {Array.from({length:linhas+1},(_,k)=>{
           const y = padT + (alt/linhas)*k
@@ -92,8 +92,8 @@ export default function PainelProducaoDia() {
           return (
             <g key={i}>
               {v>0 && <rect x={x} y={y} width={bw} height={h} fill={grad} rx="3" />}
-              {v>0 && <text x={x+bw/2} y={y-4} fontSize="8.5" fontWeight="700" fill="var(--t2)" textAnchor="middle">{fmt(d)}</text>}
-              <text x={x+bw/2} y={H-6} fontSize="8" fill="var(--t3)" textAnchor="middle">{labelDia(d.dia)}</text>
+              {v>0 && <text x={x+bw/2} y={y-4} fontSize="13" fontWeight="700" fill="var(--t2)" textAnchor="middle">{fmt(d)}</text>}
+              <text x={x+bw/2} y={H-7} fontSize="12" fill="var(--t3)" textAnchor="middle">{labelDia(d.dia)}</text>
             </g>
           )
         })}
