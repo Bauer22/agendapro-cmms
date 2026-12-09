@@ -91,6 +91,8 @@ export default function FinancePage({ profile, can }: Props) {
       notes: editFix.notes||null,
       // período: nº de parcelas (ex: IPTU em 8x). Vazio = sem fim (gera todo mês).
       parcelas_total: editFix.parcelas_total ? parseInt(editFix.parcelas_total) : null,
+      // mês de início da cobrança (YYYY-MM-01). Usado para calcular a parcela atual.
+      mes_inicio: editFix.parcelas_total ? (editFix.mes_inicio || null) : null,
     }
     const { error } = editFix.id
       ? await supabase.from('fixed_expenses').update(obj).eq('id', editFix.id)
@@ -106,15 +108,27 @@ export default function FinancePage({ profile, can }: Props) {
     const ym = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`
     const ativas = fixed.filter(f => f.active !== false)
     if (ativas.length === 0) { toast.error('Nenhuma despesa fixa ativa'); return }
-    // já gerada este mês OU já atingiu o nº de parcelas → não gera
-    const temParcelaRestante = (f:any) => !f.parcelas_total || (f.parcelas_geradas||0) < f.parcelas_total
-    const jaGeradas = ativas.filter(f => (f.last_generated||'').startsWith(ym))
-    const pend = ativas.filter(f => !(f.last_generated||'').startsWith(ym) && temParcelaRestante(f))
+    // calcula qual parcela cai neste mês, pela diferença entre mes_inicio e o mês atual.
+    // retorna 0 se não tem período (conta sem fim → sempre gera).
+    const parcelaDoMes = (f:any): number => {
+      if (!f.parcelas_total) return 0  // sem fim
+      if (!f.mes_inicio) return 1      // tem total mas sem início definido → trata como 1ª
+      const [ay, am] = String(f.mes_inicio).split('-').map(Number)
+      const diff = (now.getFullYear()-ay)*12 + (now.getMonth()+1 - am)  // meses desde o início
+      return diff + 1                  // 1-based
+    }
+    // pendente = não gerada este mês E (sem fim OU parcela atual dentro do total e >=1)
+    const pend = ativas.filter(f => {
+      if ((f.last_generated||'').startsWith(ym)) return false
+      if (!f.parcelas_total) return true
+      const p = parcelaDoMes(f)
+      return p >= 1 && p <= f.parcelas_total
+    })
     if (pend.length === 0) { toast.error('Nenhuma despesa fixa pendente para gerar neste mês'); return }
     if (!await confirm(`Gerar ${pend.length} lançamento(s) de ${ym} em Contas a Pagar?`)) return
 
     const rows = pend.map(f => ({
-      descricao: f.parcelas_total ? `${f.description} (${(f.parcelas_geradas||0)+1}/${f.parcelas_total})` : f.description,
+      descricao: f.parcelas_total ? `${f.description} (${parcelaDoMes(f)}/${f.parcelas_total})` : f.description,
       valor: parseFloat(f.value),
       centro_custo_id: f.centro_custo_id,
       due_date: `${ym}-${String(f.due_day||5).padStart(2,'0')}`,
@@ -125,17 +139,15 @@ export default function FinancePage({ profile, can }: Props) {
     }))
     const { error } = await supabase.from('accounts_payable').insert(rows)
     if (error) { toast.error('Erro: '+error.message); return }
-    // atualiza cada fixa: marca o mês, incrementa parcelas e desativa se terminou
+    // marca o mês gerado e desativa a conta se esta era a última parcela
     for (const f of pend) {
-      const novasGeradas = (f.parcelas_geradas||0) + 1
-      const terminou = f.parcelas_total && novasGeradas >= f.parcelas_total
+      const terminou = f.parcelas_total && parcelaDoMes(f) >= f.parcelas_total
       await supabase.from('fixed_expenses').update({
         last_generated: `${ym}-01`,
-        parcelas_geradas: novasGeradas,
         ...(terminou ? { active: false } : {}),
       }).eq('id', f.id)
     }
-    const encerradas = pend.filter(f => f.parcelas_total && (f.parcelas_geradas||0)+1 >= f.parcelas_total).length
+    const encerradas = pend.filter(f => f.parcelas_total && parcelaDoMes(f) >= f.parcelas_total).length
     toast.success(`${rows.length} lançamento(s) gerado(s) ✅${encerradas>0?` · ${encerradas} encerrada(s)`:''}`)
     load()
   }
@@ -608,7 +620,7 @@ export default function FinancePage({ profile, can }: Props) {
                         </div>
                         <div className="text-xs mt-0.5" style={{color:'var(--t3)'}}>
                           📅 Vence dia {f.due_day||5}{cc?' · 📊 '+cc.descricao:''}
-                          {f.parcelas_total ? ` · 🔢 ${f.parcelas_geradas||0}/${f.parcelas_total} parcelas` : ''}
+                          {f.parcelas_total ? ` · 🔢 ${f.mes_inicio?`parcela ${Math.max(1,(new Date().getFullYear()-Number(String(f.mes_inicio).split('-')[0]))*12 + (new Date().getMonth()+1 - Number(String(f.mes_inicio).split('-')[1])) + 1)}`:''}/${f.parcelas_total}` : ''}
                         </div>
                       </div>
                       <div className="flex gap-1 ml-2">
@@ -637,12 +649,20 @@ export default function FinancePage({ profile, can }: Props) {
               <Input label="Valor R$ *" value={editFix.value} onChange={(v:string)=>setEditFix((e:any)=>({...e,value:v}))} type="number" placeholder="0.00" />
               <Input label="Dia vencimento" value={editFix.due_day} onChange={(v:string)=>setEditFix((e:any)=>({...e,due_day:v}))} type="number" placeholder="5" />
             </div>
-            <Input label="Nº de parcelas (período)" value={editFix.parcelas_total||''} onChange={(v:string)=>setEditFix((e:any)=>({...e,parcelas_total:v}))} type="number" placeholder="Ex: 8 (IPTU). Vazio = sem fim" />
-            {editFix.id && editFix.parcelas_total && (
-              <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'-6px',marginBottom:'8px'}}>
-                Já geradas: {editFix.parcelas_geradas||0} de {editFix.parcelas_total} parcelas.
+            <div className="grid grid-cols-2 gap-x-3">
+              <Input label="Nº de parcelas (período)" value={editFix.parcelas_total||''} onChange={(v:string)=>setEditFix((e:any)=>({...e,parcelas_total:v}))} type="number" placeholder="Ex: 8. Vazio = sem fim" />
+              {editFix.parcelas_total ? (
+                <Input label="Mês de início" value={editFix.mes_inicio? String(editFix.mes_inicio).slice(0,7):''}
+                  onChange={(v:string)=>setEditFix((e:any)=>({...e,mes_inicio: v? v+'-01':null}))}
+                  type="month" placeholder="AAAA-MM" />
+              ) : <div/>}
+            </div>
+            {editFix.parcelas_total ? (
+              <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'-6px',marginBottom:'8px',lineHeight:1.4}}>
+                Informe quando a cobrança começou. O sistema calcula sozinho em qual parcela está e encerra quando completar as {editFix.parcelas_total}.
+                {!editFix.mes_inicio && ' ⚠️ Sem o mês de início, começa da 1ª parcela.'}
               </div>
-            )}
+            ) : null}
             <Select label="Centro de Custo" value={editFix.centro_custo_id||''} onChange={(v:string)=>setEditFix((e:any)=>({...e,centro_custo_id:v}))}
               options={[{value:'',label:'Nenhum'},...centers.map(c2=>({value:c2.id,label:`${c2.codigo} - ${c2.descricao}`}))]} />
             <Select label="Status" value={editFix.active===false?'0':'1'} onChange={(v:string)=>setEditFix((e:any)=>({...e,active:v==='1'}))}
