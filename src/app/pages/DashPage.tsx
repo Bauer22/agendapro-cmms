@@ -251,9 +251,11 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
       </div>
 
       {/* ═══ FINANCEIRO DO PERÍODO ═══ */}
-      {(data.totalDesp > 0 || data.woodValTotal > 0 || data.freteDevido > 0) && (
+      {(data.salesTotal > 0 || data.totalDesp > 0 || data.woodValTotal > 0 || data.freteDevido > 0) && (
         <PainelBox titulo="💰 Financeiro do período" cor="rgba(232,130,44,.06)">
           {[
+            ['Faturamento (vendas)', money(data.salesTotal), 'var(--gn)'],
+            ['—','',''],
             ['Despesas totais', money(data.totalDesp), 'var(--t1)'],
             ['Pagas', money(data.paidDesp), 'var(--gn)'],
             ['Pendentes', money(data.pendDesp), data.pendDesp>0?'var(--rd)':'var(--t3)'],
@@ -262,6 +264,8 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
             ['Combustível', money(data.fuelCost), 'var(--am)'],
             ['Despesas de veículos', money(data.vehCost), 'var(--pp)'],
             ['Frete devido', money(data.freteDevido), data.freteDevido>0?'var(--rd)':'var(--t3)'],
+            ['—','',''],
+            ['Resultado (fat. − despesas)', money((data.salesTotal||0)-(data.totalDesp||0)), ((data.salesTotal||0)-(data.totalDesp||0))>=0?'var(--gn)':'var(--rd)'],
           ].map(([l,v,col],i) =>
             l==='—' ? <div key={i} style={{height:'1px',background:'var(--bd)',margin:'6px 0'}} />
             : (
