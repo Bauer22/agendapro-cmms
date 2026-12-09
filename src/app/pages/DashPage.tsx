@@ -235,27 +235,24 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         )}
       </div>
 
-      <div className="grid grid-cols-4 gap-1.5 mb-3">
-        <KPI num={data.osOpen||0}    label="OS Abertas"   color="blue"  />
-        <KPI num={data.osProgress||0} label="Andamento"   color="amber" />
-        <KPI num={data.osDone||0}    label="Concluídas"   color="green" />
-        <KPI num={data.osOverdue||0} label="Atrasadas"    color={data.osOverdue>0?'red':'green'} />
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+        <KpiTech icon="📋" label="OS Abertas"  valor={data.osOpen||0}     cor="#38bdf8" onClick={()=>onNavigate('os')} />
+        <KpiTech icon="⏳" label="Andamento"   valor={data.osProgress||0} cor="#eab308" onClick={()=>onNavigate('os')} />
+        <KpiTech icon="✅" label="Concluídas"  valor={data.osDone||0}     cor="#22c55e" onClick={()=>onNavigate('os')} />
+        <KpiTech icon="🚨" label="Atrasadas"   valor={data.osOverdue||0}  cor={data.osOverdue>0?'#ef4444':'#22c55e'} onClick={()=>onNavigate('os')} />
       </div>
 
       {/* New Modules KPIs */}
-      <div className="grid grid-cols-4 gap-1.5 mb-3">
-        {data.avgOEE&&data.avgOEE!=='—'&&<KPI num={`${data.avgOEE}%`} label="OEE Médio" color="purple" />}
-        {data.woodM3&&parseFloat(data.woodM3)>0&&<KPI num={`${data.woodM3}m³`} label="Madeira/mês" color="green" />}
-        {data.salesOpen>0&&<KPI num={data.salesOpen} label="Pedidos abertos" color="amber" />}
-        {data.avgAudit&&<KPI num={`${data.avgAudit}%`} label="Score Auditoria" color={data.avgAudit>=80?'green':data.avgAudit>=60?'amber':'red'} />}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+        {data.avgOEE&&data.avgOEE!=='—'&&<KpiTech icon="⚙️" label="OEE Médio" valor={`${data.avgOEE}%`} cor="#a78bfa" />}
+        {data.woodM3&&parseFloat(data.woodM3)>0&&<KpiTech icon="🪵" label="Madeira/mês" valor={`${data.woodM3}m³`} cor="#2fa89a" />}
+        {data.salesOpen>0&&<KpiTech icon="🛒" label="Pedidos abertos" valor={data.salesOpen} cor="#eab308" onClick={()=>onNavigate('sales')} />}
+        {data.avgAudit&&<KpiTech icon="📊" label="Score Auditoria" valor={`${data.avgAudit}%`} cor={data.avgAudit>=80?'#22c55e':data.avgAudit>=60?'#eab308':'#ef4444'} />}
       </div>
 
       {/* ═══ FINANCEIRO DO PERÍODO ═══ */}
       {(data.totalDesp > 0 || data.woodValTotal > 0 || data.freteDevido > 0) && (
-        <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid rgba(232,130,44,.2)'}}>
-          <div style={{fontSize:'10px',fontWeight:700,color:'var(--br)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>
-            💰 FINANCEIRO DO PERÍODO
-          </div>
+        <PainelBox titulo="💰 Financeiro do período" cor="rgba(232,130,44,.06)">
           {[
             ['Despesas totais', money(data.totalDesp), 'var(--t1)'],
             ['Pagas', money(data.paidDesp), 'var(--gn)'],
@@ -274,7 +271,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               </div>
             )
           )}
-        </div>
+        </PainelBox>
       )}
 
       {/* ═══ DESPESAS POR CENTRO DE CUSTO ═══ */}
@@ -481,6 +478,44 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
           ))}
         </div>
       ) : <Empty icon="🔧" text="Nenhuma manutenção registrada" />}
+    </div>
+  )
+}
+
+// ── KPI estilo tech (mesmo visual do BI Gerencial) ──
+function KpiTech({ icon, label, valor, cor, onClick }:{ icon?:string; label:string; valor:string|number; cor:string; onClick?:()=>void }) {
+  return (
+    <div onClick={onClick} className="rounded-2xl p-3" style={{
+      background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',
+      border:'1px solid var(--bd)', position:'relative', overflow:'hidden',
+      boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)', cursor:onClick?'pointer':'default',
+    }}>
+      <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:cor,boxShadow:`0 0 12px ${cor}`}} />
+      <div className="flex justify-between items-start">
+        <div style={{minWidth:0}}>
+          <div style={{fontSize:'8.5px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{label}</div>
+          <div style={{fontSize:'20px',fontWeight:800,color:'var(--t1)',marginTop:'3px',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{valor}</div>
+        </div>
+        {icon && <span style={{fontSize:'15px',opacity:.9}}>{icon}</span>}
+      </div>
+    </div>
+  )
+}
+
+// ── Card de painel com borda luminosa (mesmo visual do BI Gerencial) ──
+function PainelBox({ titulo, acao, cor, children }:{ titulo:string; acao?:any; cor?:string; children:any }) {
+  const c = cor || 'rgba(47,168,154,.04)'
+  return (
+    <div className="rounded-2xl p-3.5 mb-3" style={{
+      background:`linear-gradient(160deg,var(--s1),${c})`,
+      border:'1px solid var(--bd)',
+      boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
+    }}>
+      <div className="flex justify-between items-center mb-3">
+        <div style={{fontSize:'10.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px'}}>{titulo}</div>
+        {acao}
+      </div>
+      {children}
     </div>
   )
 }
