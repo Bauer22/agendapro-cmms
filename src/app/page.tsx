@@ -446,7 +446,7 @@ export default function App() {
       </header>
 
       {/* NAV */}
-      <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s1)',borderBottom:'1px solid var(--bd)',scrollbarWidth:'thin',scrollbarColor:'rgba(47,168,154,.5) transparent',gap:'3px',padding:'7px 8px',boxShadow:'0 4px 16px -10px rgba(0,0,0,.25)'}}>
+      <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s1)',borderBottom:'1px solid var(--bd)',scrollbarWidth:'thin',scrollbarColor:'rgba(47,168,154,.5) transparent',gap:'3px',padding:'7px 8px',boxShadow:'0 4px 16px -10px rgba(0,0,0,.25)',justifyContent:'safe center'}}>
         <style>{`
           .nav-scroll::-webkit-scrollbar{height:7px}
           .nav-scroll::-webkit-scrollbar-track{background:transparent}
