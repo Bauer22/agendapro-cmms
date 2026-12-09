@@ -82,16 +82,17 @@ export default function PainelProducaoDia() {
   const mediaMin = times.length>1 ? ((times[times.length-1]-times[0])/60000)/(times.length-1) : null
 
   // Gráfico de barras SVG com grid, gradiente e número dentro da área (não estoura).
-  const Bar = ({dados, valorDe, fmt, sub, grad, corLinha}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;grad:string;corLinha:string}) => {
+  const Bar = ({dados, valorDe, fmt, sub, grad, corLinha, compacto=false}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;grad:string;corLinha:string;compacto?:boolean}) => {
     const max = Math.max(1, ...dados.map(valorDe))
-    const W = 1000, H = 220, padT = 34, padB = 26, padL = 4
+    // compacto = gráfico mais baixo (pro tempo médio, que costuma ter valores baixos/zero)
+    const W = 1000, H = compacto ? 120 : 220, padT = compacto ? 24 : 34, padB = 26, padL = 4
     const alt = H - padT - padB
     const n = dados.length || 1
     const slot = (W - padL) / n
     const bw = Math.min(slot * 0.52, 80)
-    const linhas = 4
+    const linhas = compacto ? 2 : 4
     return (
-      <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',height:'auto',maxHeight:'150px',display:'block'}}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',height:'auto',maxHeight: compacto?'90px':'150px',display:'block'}}>
         {/* grid horizontal */}
         {Array.from({length:linhas+1},(_,k)=>{
           const y = padT + (alt/linhas)*k
@@ -105,7 +106,7 @@ export default function PainelProducaoDia() {
           return (
             <g key={i}>
               {v>0 && <rect x={x} y={y} width={bw} height={h} fill={grad} rx="3" />}
-              {v>0 && <text x={x+bw/2} y={y-16} fontSize="13" fontWeight="700" fill="var(--t2)" textAnchor="middle">{fmt(d)}</text>}
+              {v>0 && <text x={x+bw/2} y={(sub && sub(d)) ? y-16 : y-5} fontSize="13" fontWeight="700" fill="var(--t2)" textAnchor="middle">{fmt(d)}</text>}
               {v>0 && sub && sub(d) && <text x={x+bw/2} y={y-4} fontSize="10.5" fontWeight="600" fill="#a78bfa" textAnchor="middle">{sub(d)}</text>}
               <text x={x+bw/2} y={H-7} fontSize="12" fill="var(--t3)" textAnchor="middle">{labelDia(d.dia)}</text>
             </g>
@@ -174,7 +175,7 @@ export default function PainelProducaoDia() {
 
       {/* Gráfico tempo médio entre pacotes */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — 7 dias</div>
-      <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} grad="url(#gTempo)" corLinha="#38bdf8" />
+      <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} grad="url(#gTempo)" corLinha="#38bdf8" compacto />
     </div>
   )
 }
