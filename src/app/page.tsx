@@ -512,7 +512,7 @@ export default function App() {
         const g = gruposVisiveis.find(x => x.id===grupoAberto)
         if (!g) return null
         return (
-          <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s2)',borderBottom:'1px solid var(--bd)',gap:'3px',padding:'6px 8px',justifyContent:'safe center'}}>
+          <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s2)',borderBottom:'1px solid var(--bd)',gap:'3px',padding:'6px 8px',justifyContent:'safe center',boxShadow:'0 4px 10px -6px rgba(0,0,0,.25)',zIndex:40}}>
             {g.itens.map(n => {
               const on = page===n.id
               return (
@@ -538,7 +538,7 @@ export default function App() {
       })()}
 
       {/* CONTENT */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden" style={{WebkitOverflowScrolling:'touch',paddingBottom:'calc(var(--sab) + 12px)'}}>
+      <div className="flex-1 overflow-y-auto overflow-x-hidden" style={{WebkitOverflowScrolling:'touch',paddingTop:'6px',paddingBottom:'calc(var(--sab) + 24px)'}}>
         <div key={page} className="page-enter p-3 min-h-full">
           {PageMap[page]}
         </div>
