@@ -81,38 +81,33 @@ export default function PainelProducaoDia() {
   const times = pacotesHoje.filter(p=>p.created_at).map(p=>new Date(p.created_at).getTime()).sort((a,b)=>a-b)
   const mediaMin = times.length>1 ? ((times[times.length-1]-times[0])/60000)/(times.length-1) : null
 
-  // Gráfico de barras SVG com grid, gradiente e número dentro da área (não estoura).
-  const Bar = ({dados, valorDe, fmt, sub, grad, corLinha, compacto=false}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;grad:string;corLinha:string;compacto?:boolean}) => {
+  // Gráfico de barras em HTML/flex (não SVG): altura fixa em px, idêntico no
+  // desktop e no celular, sem distorção. Cada barra tem número em cima e dia embaixo.
+  const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean}) => {
     const max = Math.max(1, ...dados.map(valorDe))
-    // compacto = gráfico mais baixo (pro tempo médio, que costuma ter valores baixos/zero)
-    const W = 1000, H = compacto ? 120 : 220, padT = compacto ? 24 : 34, padB = 26, padL = 4
-    const alt = H - padT - padB
-    const n = dados.length || 1
-    const slot = (W - padL) / n
-    const bw = Math.min(slot * 0.52, 80)
-    const linhas = compacto ? 2 : 4
+    const alturaBarras = compacto ? 46 : 150   // px da área das barras
     return (
-      <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',height:'auto',maxHeight: compacto?'90px':'150px',display:'block'}}>
-        {/* grid horizontal */}
-        {Array.from({length:linhas+1},(_,k)=>{
-          const y = padT + (alt/linhas)*k
-          return <line key={k} x1={padL} y1={y} x2={W} y2={y} stroke="var(--bd)" strokeWidth="0.5" strokeDasharray="2 3" opacity="0.5" />
-        })}
+      <div style={{display:'flex',alignItems:'flex-end',gap:'4px',height:`${alturaBarras+34}px`,padding:'0 2px'}}>
         {dados.map((d,i)=>{
           const v = valorDe(d)
-          const h = max>0 ? (v/max)*alt : 0
-          const x = padL + i*slot + (slot-bw)/2
-          const y = padT + alt - h
+          const h = v>0 ? Math.max(4, (v/max)*alturaBarras) : 0
+          const subTxt = (v>0 && sub) ? sub(d) : ''
           return (
-            <g key={i}>
-              {v>0 && <rect x={x} y={y} width={bw} height={h} fill={grad} rx="3" />}
-              {v>0 && <text x={x+bw/2} y={(sub && sub(d)) ? y-16 : y-5} fontSize="13" fontWeight="700" fill="var(--t2)" textAnchor="middle">{fmt(d)}</text>}
-              {v>0 && sub && sub(d) && <text x={x+bw/2} y={y-4} fontSize="10.5" fontWeight="600" fill="#a78bfa" textAnchor="middle">{sub(d)}</text>}
-              <text x={x+bw/2} y={H-7} fontSize="12" fill="var(--t3)" textAnchor="middle">{labelDia(d.dia)}</text>
-            </g>
+            <div key={i} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%',minWidth:0}}>
+              {/* rótulos no topo */}
+              <div style={{display:'flex',flexDirection:'column',alignItems:'center',lineHeight:1.05,marginBottom:'3px',minHeight:'14px'}}>
+                {v>0 && <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui"}}>{fmt(d)}</span>}
+                {subTxt && <span style={{fontSize:'9px',fontWeight:700,color:'#a78bfa'}}>{subTxt}</span>}
+              </div>
+              {/* barra */}
+              <div title={fmt(d)} style={{width:'78%',maxWidth:'60px',height:`${h}px`,borderRadius:'5px 5px 0 0',
+                background:`linear-gradient(180deg,${cor},${cor}66)`, boxShadow:h>0?`0 0 10px ${cor}44`:'none',transition:'height .3s'}}/>
+              {/* dia */}
+              <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
+            </div>
           )
         })}
-      </svg>
+      </div>
     )
   }
 
@@ -122,19 +117,6 @@ export default function PainelProducaoDia() {
       border:'1px solid var(--bd)',
       boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
     }}>
-      {/* gradientes dos gráficos */}
-      <svg width="0" height="0" style={{position:'absolute'}}>
-        <defs>
-          <linearGradient id="gProd" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#22c55e" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#22c55e" stopOpacity="0.4" />
-          </linearGradient>
-          <linearGradient id="gTempo" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.4" />
-          </linearGradient>
-        </defs>
-      </svg>
 
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
         <div style={{fontSize:'10.5px',fontWeight:800,color:'var(--br)',textTransform:'uppercase',letterSpacing:'1px'}}>🏭 Produção de hoje</div>
@@ -171,11 +153,11 @@ export default function PainelProducaoDia() {
 
       {/* Gráfico produção semanal */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — 7 dias</div>
-      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} grad="url(#gProd)" corLinha="#22c55e" />
+      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" />
 
       {/* Gráfico tempo médio entre pacotes */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — 7 dias</div>
-      <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} grad="url(#gTempo)" corLinha="#38bdf8" compacto />
+      <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} cor="#38bdf8" compacto />
     </div>
   )
 }
