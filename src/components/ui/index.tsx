@@ -130,13 +130,13 @@ export function Modal({ open, onClose, title, children, footer }: any) {
   return (
     <div style={{position:'fixed',inset:0,zIndex:100,display:'flex',alignItems:'flex-end',justifyContent:'center',padding:'0'}}>
       <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.35)',backdropFilter:'blur(4px)'}} onClick={onClose}/>
-      <div style={{position:'relative',zIndex:1,background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'20px 20px 0 0',width:'100%',maxWidth:'520px',maxHeight:'90vh',display:'flex',flexDirection:'column',boxShadow:'0 -8px 40px rgba(0,0,0,.2)'}}>
+      <div style={{position:'relative',zIndex:1,background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'20px 20px 0 0',width:'100%',maxWidth:'520px',maxHeight:'calc(100dvh - var(--sat, 0px) - 12px)',display:'flex',flexDirection:'column',boxShadow:'0 -8px 40px rgba(0,0,0,.2)'}}>
         <div style={{position:'absolute',top:0,left:0,right:0,height:'2px',background:'linear-gradient(90deg,transparent,var(--cy),transparent)',borderRadius:'20px 20px 0 0'}}/>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'16px 20px 12px',flexShrink:0}}>
           <div style={{fontSize:'14px',fontWeight:700,color:'var(--t1)'}}>{title}</div>
           <button onClick={onClose} style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',width:'28px',height:'28px',cursor:'pointer',color:'var(--t2)',fontSize:'16px',display:'flex',alignItems:'center',justifyContent:'center'}}>×</button>
         </div>
-        <div style={{flex:1,overflowY:'auto',padding:'0 20px 8px'}}>
+        <div style={{flex:1,overflowY:'auto',WebkitOverflowScrolling:'touch',padding:'4px 20px 8px'}}>
           {children}
         </div>
         {footer&&<div style={{padding:'12px 20px 16px',borderTop:'1px solid var(--bd)',display:'flex',gap:'8px',justifyContent:'flex-end',flexShrink:0}}>{footer}</div>}
