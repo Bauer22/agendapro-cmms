@@ -68,61 +68,99 @@ export default function PainelProducaoDia() {
   const times = pacotesHoje.filter(p=>p.created_at).map(p=>new Date(p.created_at).getTime()).sort((a,b)=>a-b)
   const mediaMin = times.length>1 ? ((times[times.length-1]-times[0])/60000)/(times.length-1) : null
 
-  const Bar = ({dados, valorDe, fmt, cor}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;cor:string}) => {
+  // Gráfico de barras SVG com grid, gradiente e número dentro da área (não estoura).
+  const Bar = ({dados, valorDe, fmt, grad, corLinha}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;grad:string;corLinha:string}) => {
     const max = Math.max(1, ...dados.map(valorDe))
+    const W = 700, H = 150, padT = 16, padB = 20, padL = 4
+    const alt = H - padT - padB
+    const n = dados.length || 1
+    const slot = (W - padL) / n
+    const bw = Math.min(slot * 0.62, 70)
+    const linhas = 4
     return (
-      <div style={{display:'flex',alignItems:'flex-end',gap:'6px',height:'110px',padding:'4px 2px'}}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',height:'auto',display:'block'}}>
+        {/* grid horizontal */}
+        {Array.from({length:linhas+1},(_,k)=>{
+          const y = padT + (alt/linhas)*k
+          return <line key={k} x1={padL} y1={y} x2={W} y2={y} stroke="var(--bd)" strokeWidth="0.5" strokeDasharray="2 3" opacity="0.5" />
+        })}
         {dados.map((d,i)=>{
-          const v=valorDe(d)
-          const h=Math.round((v/max)*90)
+          const v = valorDe(d)
+          const h = max>0 ? (v/max)*alt : 0
+          const x = padL + i*slot + (slot-bw)/2
+          const y = padT + alt - h
           return (
-            <div key={i} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:'2px'}}>
-              <div style={{fontSize:'8px',color:'var(--t2)'}}>{v>0?fmt(d):''}</div>
-              <div title={fmt(d)} style={{width:'100%',height:`${h}px`,minHeight:v>0?'3px':'0',background:cor,borderRadius:'4px 4px 0 0'}}/>
-              <div style={{fontSize:'8px',color:'var(--t3)'}}>{labelDia(d.dia)}</div>
-            </div>
+            <g key={i}>
+              {v>0 && <rect x={x} y={y} width={bw} height={h} fill={grad} rx="3" />}
+              {v>0 && <text x={x+bw/2} y={y-4} fontSize="8.5" fontWeight="700" fill="var(--t2)" textAnchor="middle">{fmt(d)}</text>}
+              <text x={x+bw/2} y={H-6} fontSize="8" fill="var(--t3)" textAnchor="middle">{labelDia(d.dia)}</text>
+            </g>
           )
         })}
-      </div>
+      </svg>
     )
   }
 
   return (
-    <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid rgba(249,115,22,.25)'}}>
-      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'8px'}}>
-        <div style={{fontSize:'11px',fontWeight:700,color:'#f97316',textTransform:'uppercase',letterSpacing:'1px'}}>🏭 Produção de hoje</div>
+    <div className="rounded-2xl p-3.5 mb-3" style={{
+      background:'linear-gradient(160deg,var(--s1),rgba(232,130,44,.05))',
+      border:'1px solid var(--bd)',
+      boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
+    }}>
+      {/* gradientes dos gráficos */}
+      <svg width="0" height="0" style={{position:'absolute'}}>
+        <defs>
+          <linearGradient id="gProd" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#22c55e" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="#22c55e" stopOpacity="0.4" />
+          </linearGradient>
+          <linearGradient id="gTempo" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.4" />
+          </linearGradient>
+        </defs>
+      </svg>
+
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
+        <div style={{fontSize:'10.5px',fontWeight:800,color:'var(--br)',textTransform:'uppercase',letterSpacing:'1px'}}>🏭 Produção de hoje</div>
         <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
           {ultima && <span style={{fontSize:'9px',color:'var(--t3)'}}>Atualizado {ultima.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span>}
           <button onClick={load} disabled={loading}
-            style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',padding:'5px 10px',color:'var(--cy)',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>
+            style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'9px',padding:'6px 11px',color:'var(--cy)',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>
             {loading?'⏳':'🔄'} Atualizar
           </button>
         </div>
       </div>
 
-      {/* KPIs */}
-      <div style={{display:'flex',gap:'8px',marginBottom:'12px'}}>
-        <div style={{flex:1,textAlign:'center',background:'var(--s2)',borderRadius:'10px',padding:'8px'}}>
-          <div style={{fontSize:'9px',color:'var(--t3)'}}>Pacotes hoje</div>
-          <div style={{fontSize:'20px',fontWeight:800,color:'var(--t1)'}}>{qtd}</div>
-        </div>
-        <div style={{flex:1,textAlign:'center',background:'var(--s2)',borderRadius:'10px',padding:'8px'}}>
-          <div style={{fontSize:'9px',color:'var(--t3)'}}>m³ hoje</div>
-          <div style={{fontSize:'20px',fontWeight:800,color:'var(--gn)'}}>{m3fmt(totalM3)}</div>
-        </div>
-        <div style={{flex:1,textAlign:'center',background:'var(--s2)',borderRadius:'10px',padding:'8px'}}>
-          <div style={{fontSize:'9px',color:'var(--t3)'}}>Média min/pacote</div>
-          <div style={{fontSize:'20px',fontWeight:800,color:'var(--cy)'}}>{mediaMin!=null?mediaMin.toFixed(1):'—'}</div>
-        </div>
+      {/* KPIs tech */}
+      <div style={{display:'flex',gap:'10px',marginBottom:'14px'}}>
+        {[
+          {lbl:'Pacotes hoje', val:String(qtd), cor:'#a78bfa', ic:'📦'},
+          {lbl:'m³ hoje', val:m3fmt(totalM3), cor:'#22c55e', ic:'🪵'},
+          {lbl:'Média min/pacote', val:mediaMin!=null?mediaMin.toFixed(1):'—', cor:'#38bdf8', ic:'⏱️'},
+        ].map((k,i)=>(
+          <div key={i} className="rounded-2xl" style={{flex:1,position:'relative',overflow:'hidden',padding:'11px 12px',
+            background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border:'1px solid var(--bd)',
+            boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
+            <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:k.cor,boxShadow:`0 0 12px ${k.cor}`}} />
+            <div className="flex justify-between items-start">
+              <div style={{minWidth:0}}>
+                <div style={{fontSize:'8.5px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>{k.lbl}</div>
+                <div style={{fontSize:'21px',fontWeight:800,color:'var(--t1)',marginTop:'3px',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{k.val}</div>
+              </div>
+              <span style={{fontSize:'14px',opacity:.85}}>{k.ic}</span>
+            </div>
+          </div>
+        ))}
       </div>
 
       {/* Gráfico produção semanal */}
-      <div style={{fontSize:'9px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'2px'}}>Produção por dia (m³) — 7 dias</div>
-      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} cor="#22c55e" />
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — 7 dias</div>
+      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} grad="url(#gProd)" corLinha="#22c55e" />
 
       {/* Gráfico tempo médio entre pacotes */}
-      <div style={{fontSize:'9px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'1px',margin:'8px 0 2px'}}>Tempo médio entre pacotes (min) — 7 dias</div>
-      <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} cor="#38bdf8" />
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — 7 dias</div>
+      <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} grad="url(#gTempo)" corLinha="#38bdf8" />
     </div>
   )
 }
