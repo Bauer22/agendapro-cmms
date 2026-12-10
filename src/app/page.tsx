@@ -75,9 +75,13 @@ import AuditLogPage    from '@/app/pages/AuditLogPage'
 import FluxoCaixaPage  from '@/app/pages/FluxoCaixaPage'
 import BIPage          from '@/app/pages/BIPage'
 import PortalCliente   from '@/app/pages/PortalCliente'
+import ChecklistFillPage   from '@/app/pages/ChecklistFillPage'
+import ChecklistConfigPage from '@/app/pages/ChecklistConfigPage'
+import ChecklistPermPage   from '@/app/pages/ChecklistPermPage'
+import ChecklistDashPage   from '@/app/pages/ChecklistDashPage'
 import AlertBell       from '@/components/AlertBell'
 
-type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'|'fluxo'|'bi'|'cad_clientes'|'cad_fornecedores'|'cad_transp'|'cad_motoristas'|'cad_veiculos'
+type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'|'fluxo'|'bi'|'cad_clientes'|'cad_fornecedores'|'cad_transp'|'cad_motoristas'|'cad_veiculos'|'chk_fill'|'chk_config'|'chk_perm'|'chk_dash'
 
 
 export default function App() {
@@ -255,6 +259,10 @@ export default function App() {
     {id:'dashboard' as Page,  label:'Início',      icon:IC.home},
     {id:'os' as Page,         label:'OS',          icon:IC.os},
     {id:'machines' as Page,   label:'Máquinas',    icon:IC.mach},
+    {id:'chk_fill' as Page,   label:'Checklist',       icon:<span>✅</span>, perm:'checklist'},
+    {id:'chk_config' as Page, label:'Config Checklist',icon:<span>📝</span>, perm:'machines'},
+    {id:'chk_perm' as Page,   label:'Liberar Checklist',icon:<span>🔑</span>, perm:'machines'},
+    {id:'chk_dash' as Page,   label:'Painel Checklist', icon:<span>📊</span>, perm:'machines'},
     {id:'maint' as Page,      label:'Manutenção',  icon:IC.maint},
     {id:'pm' as Page,         label:'MP',          icon:IC.pm},
     {id:'tasks' as Page,      label:'Tarefas',     icon:IC.task},
@@ -334,7 +342,7 @@ export default function App() {
   // Cada grupo abre, ao clicar, as sub-abas que o usuário tem permissão.
   // Abas fora de qualquer grupo (ex: Início, Tarefas) ficam soltas no menu.
   const GRUPOS: { id:string; label:string; icon:string; filhos:Page[] }[] = [
-    { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','maint','pm','downtime','epi','qr'] as Page[] },
+    { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','chk_fill','chk_config','chk_perm','chk_dash','maint','pm','downtime','epi','qr'] as Page[] },
     { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','romlamina','wood','pdv'] as Page[] },
     { id:'g_cad',    label:'Cadastros',  icon:'👥', filhos:['cad_clientes','cad_fornecedores','cad_transp','cad_motoristas','cad_veiculos','cadastros'] as Page[] },
     { id:'g_log',    label:'Logística',  icon:'🚚', filhos:['transportadora','frete','fuel'] as Page[] },
@@ -355,6 +363,10 @@ export default function App() {
     dashboard:   <DashPage    profile={profile} can={can} onNavigate={setPage} />,
     os:          <OSPage      profile={profile} can={can} />,
     machines:    <MachPage    profile={profile} can={can} />,
+    chk_fill:    <ChecklistFillPage   profile={profile} can={can} />,
+    chk_config:  <ChecklistConfigPage profile={profile} can={can} />,
+    chk_perm:    <ChecklistPermPage   profile={profile} can={can} />,
+    chk_dash:    <ChecklistDashPage   profile={profile} can={can} />,
     maint:       <MaintPage   profile={profile} can={can} />,
     pm:          <PMPage      profile={profile} can={can} />,
     tasks:       <TasksPage   profile={profile} can={can} />,
