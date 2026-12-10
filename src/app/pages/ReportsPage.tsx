@@ -410,54 +410,60 @@ export default function ReportsPage({ profile, can }: Props) {
         y += 25
         doc.setTextColor(20,20,20)
 
-        // ── Seção 1: Compras (detalhado) ──
-        doc.setFontSize(11); doc.setTextColor(0,212,255)
-        doc.text(`Compras (${compras.length})`, 12, y)
-        const totCompraT = compras.reduce((s:number,c:any)=>s+(+c.weight_tons||0),0)
-        const totCompraV = compras.reduce((s:number,c:any)=>s+(+c.total_value||0),0)
-        autoTable(doc, {
-          startY: y+3,
-          head: [['Data','Fornecedor','Motorista','Placa','Peso (t)','Valor/t','Hora Desc.','Valor Total']],
-          body: compras.map((c:any)=>{
-            const peso = +c.weight_tons||0
-            const vlrT = c.unit_value!=null ? +c.unit_value : (peso>0 ? (+c.total_value||0)/peso : 0)
-            return [
-              fmtD(c.purchase_date||c.data_entrada),
-              c.supplier_name||parceiroNome||'—',
-              c.driver||'—',
-              c.plate||c.truck_plate||'—',
-              peso.toFixed(2),
-              `R$ ${fmtR(vlrT)}`,
-              c.unload_time ? String(c.unload_time).slice(0,5) : '—',
-              `R$ ${fmtR(c.total_value||0)}`
-            ]
-          }),
-          foot: [['','','','','TOTAL '+totCompraT.toFixed(2)+' t','','', 'R$ '+fmtR(totCompraV)]],
-          styles: { fontSize:7, cellPadding:2 },
-          headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
-          footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
-          alternateRowStyles: { fillColor:[241,245,249] },
-        })
-        y = (doc as any).lastAutoTable.finalY + 10
+        // ── Seção 1: Compras (detalhado) — só se houver compras ──
+        if (compras.length > 0) {
+          if (y > 250) { doc.addPage(); y = 20 }
+          doc.setFontSize(11); doc.setTextColor(0,212,255)
+          doc.text(`Compras (${compras.length})`, 12, y)
+          const totCompraT = compras.reduce((s:number,c:any)=>s+(+c.weight_tons||0),0)
+          const totCompraV = compras.reduce((s:number,c:any)=>s+(+c.total_value||0),0)
+          autoTable(doc, {
+            startY: y+3,
+            head: [['Data','Fornecedor','Motorista','Placa','Peso (t)','Valor/t','Hora Desc.','Valor Total']],
+            body: compras.map((c:any)=>{
+              const peso = +c.weight_tons||0
+              const vlrT = c.unit_value!=null ? +c.unit_value : (peso>0 ? (+c.total_value||0)/peso : 0)
+              return [
+                fmtD(c.purchase_date||c.data_entrada),
+                c.supplier_name||parceiroNome||'—',
+                c.driver||'—',
+                c.plate||c.truck_plate||'—',
+                peso.toFixed(2),
+                `R$ ${fmtR(vlrT)}`,
+                c.unload_time ? String(c.unload_time).slice(0,5) : '—',
+                `R$ ${fmtR(c.total_value||0)}`
+              ]
+            }),
+            foot: [['','','','','TOTAL '+totCompraT.toFixed(2)+' t','','', 'R$ '+fmtR(totCompraV)]],
+            styles: { fontSize:7, cellPadding:2 },
+            headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
+            footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
+            alternateRowStyles: { fillColor:[241,245,249] },
+          })
+          y = (doc as any).lastAutoTable.finalY + 10
+        }
 
-        // ── Seção 2: Vendas ──
-        if (y > 250) { doc.addPage(); y = 20 }
-        doc.setFontSize(11); doc.setTextColor(0,212,255)
-        doc.text(`Vendas (${vendas.length})`, 12, y)
-        autoTable(doc, {
-          startY: y+3,
-          head: [['Data','Produto','Peso (t)','Valor','Motorista','Placa']],
-          body: vendas.map((v:any)=>[fmtD(v.sale_date), v.product_name||'—', `${v.weight_tons||0}`, `R$ ${fmtR(v.total_value||0)}`, v.driver||'—', v.plate||'—']),
-          styles: { fontSize:7, cellPadding:2 },
-          headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
-          alternateRowStyles: { fillColor:[241,245,249] },
-        })
-        y = (doc as any).lastAutoTable.finalY + 10
+        // ── Seção 2: Vendas — só se houver, com TOTAL de toneladas e valor ──
+        if (vendas.length > 0) {
+          if (y > 250) { doc.addPage(); y = 20 }
+          doc.setFontSize(11); doc.setTextColor(0,212,255)
+          doc.text(`Vendas (${vendas.length})`, 12, y)
+          const totVendaT = vendas.reduce((s:number,v:any)=>s+(+v.weight_tons||0),0)
+          const totVendaV = vendas.reduce((s:number,v:any)=>s+(+v.total_value||0),0)
+          autoTable(doc, {
+            startY: y+3,
+            head: [['Data','Produto','Peso (t)','Valor','Motorista','Placa']],
+            body: vendas.map((v:any)=>[fmtD(v.sale_date), v.product_name||'—', `${(+v.weight_tons||0).toFixed(2)}`, `R$ ${fmtR(v.total_value||0)}`, v.driver||'—', v.plate||'—']),
+            foot: [['','TOTAL', totVendaT.toFixed(2)+' t', 'R$ '+fmtR(totVendaV), '', '']],
+            styles: { fontSize:7, cellPadding:2 },
+            headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
+            footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
+            alternateRowStyles: { fillColor:[241,245,249] },
+          })
+          y = (doc as any).lastAutoTable.finalY + 10
+        }
 
-        // ── Seção 4: Viagens por motorista, agrupadas por tipo ──
-        if (y > 250) { doc.addPage(); y = 20 }
-        doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(0,212,255)
-        doc.text('Viagens por Motorista', 12, y)
+        // ── Seção 4: Viagens por motorista, agrupadas por tipo — só se houver ──
         // chave = "motorista||tipo" — tipo é "MADEIRA {fornecedor}" para compras
         // ou o nome do produto para vendas (ex: LAMINA, ROLETE)
         const viagens: Record<string,{motorista:string,tipo:string,qtd:number,peso:number}> = {}
@@ -474,15 +480,24 @@ export default function ReportsPage({ profile, can }: Props) {
           addViagem(r.driver || 'Não informado', (r.product_name || 'PRODUTO NÃO INFORMADO').toUpperCase(), +r.weight_tons || 0)
         })
         const linhasViagem = Object.values(viagens).sort((a,b) => a.motorista.localeCompare(b.motorista) || a.tipo.localeCompare(b.tipo))
-        autoTable(doc, {
-          startY: y+3,
-          head: [['Motorista','Tipo de Viagem','Viagens','Peso Total (t)']],
-          body: linhasViagem.map(v => [v.motorista, v.tipo, `${v.qtd}`, `${v.peso.toFixed(1)}`]),
-          styles: { fontSize:7, cellPadding:2 },
-          headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
-          alternateRowStyles: { fillColor:[241,245,249] },
-        })
-        y = (doc as any).lastAutoTable.finalY + 10
+        if (linhasViagem.length > 0) {
+          if (y > 250) { doc.addPage(); y = 20 }
+          doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(0,212,255)
+          doc.text('Viagens por Motorista', 12, y)
+          const totViag = linhasViagem.reduce((s,v)=>s+v.qtd,0)
+          const totViagPeso = linhasViagem.reduce((s,v)=>s+v.peso,0)
+          autoTable(doc, {
+            startY: y+3,
+            head: [['Motorista','Tipo de Viagem','Viagens','Peso Total (t)']],
+            body: linhasViagem.map(v => [v.motorista, v.tipo, `${v.qtd}`, `${v.peso.toFixed(1)}`]),
+            foot: [['','TOTAL', `${totViag}`, `${totViagPeso.toFixed(1)} t`]],
+            styles: { fontSize:7, cellPadding:2 },
+            headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
+            footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
+            alternateRowStyles: { fillColor:[241,245,249] },
+          })
+          y = (doc as any).lastAutoTable.finalY + 10
+        }
 
         // ── Seção: Pagamentos Recebidos no período ──
         const recebidos = rRecebido.data || []
