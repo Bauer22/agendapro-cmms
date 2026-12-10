@@ -7,7 +7,14 @@ import type { Machine, UserProfile } from '@/types'
 
 interface Props { profile: UserProfile|null; can:(p:string)=>boolean }
 
-interface Item { id: string; descricao: string }
+interface Item { id: string; descricao: string; tipo_resposta?: string }
+
+// rótulos dos botões por tipo. status interno é sempre conforme/nao_conforme (positivo/negativo)
+const ROTULOS: Record<string,{ok:string;nok:string}> = {
+  conforme: { ok:'✅ Conforme', nok:'❌ Não conf.' },
+  simnao:   { ok:'✅ Sim',      nok:'❌ Não' },
+  oknok:    { ok:'✅ OK',       nok:'❌ Não OK' },
+}
 interface Resp { item_id: string; item_descricao: string; status: 'conforme'|'nao_conforme'|null; procedimento: string }
 interface Ocorrencia { descricao: string; avisado_quem: string; gravidade: string }
 
@@ -52,7 +59,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
     // itens ativos da máquina
     const { data: its } = await supabase
       .from('checklist_itens')
-      .select('id, descricao')
+      .select('id, descricao, tipo_resposta')
       .eq('machine_id', m.id)
       .eq('ativo', true)
       .order('ordem')
@@ -211,6 +218,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
             <div style={{display:'flex',flexDirection:'column',gap:'10px'}}>
               {itens.map(it=>{
                 const r = resp[it.id]
+                const rot = ROTULOS[it.tipo_resposta||'conforme'] || ROTULOS.conforme
                 return (
                   <div key={it.id} style={{padding:'12px',borderRadius:'12px',border:'1px solid var(--bd)',background:'var(--bg2)'}}>
                     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',flexWrap:'wrap'}}>
@@ -220,12 +228,12 @@ export default function ChecklistFillPage({ profile, can }: Props) {
                           style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
                             borderColor: r?.status==='conforme'?'#16a34a':'var(--bd)',
                             background: r?.status==='conforme'?'#16a34a':'transparent',
-                            color: r?.status==='conforme'?'#fff':'var(--t3)'}}>✅ Conforme</button>
+                            color: r?.status==='conforme'?'#fff':'var(--t3)'}}>{rot.ok}</button>
                         <button onClick={()=>marcar(it.id,'nao_conforme')}
                           style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
                             borderColor: r?.status==='nao_conforme'?'#ef4444':'var(--bd)',
                             background: r?.status==='nao_conforme'?'#ef4444':'transparent',
-                            color: r?.status==='nao_conforme'?'#fff':'var(--t3)'}}>❌ Não conf.</button>
+                            color: r?.status==='nao_conforme'?'#fff':'var(--t3)'}}>{rot.nok}</button>
                       </div>
                     </div>
                     {r?.status==='nao_conforme' && (
