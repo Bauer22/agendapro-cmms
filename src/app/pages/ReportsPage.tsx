@@ -374,7 +374,41 @@ export default function ReportsPage({ profile, can }: Props) {
 
         doc.setTextColor(20,20,20); doc.setFontSize(14); doc.setFont('helvetica','bold')
         doc.text(`Relatório do Parceiro: ${parceiroNome}`, 12, startY)
-        let y = startY + 8
+        let y = startY + 10
+
+        // ── RESUMO EM DESTAQUE (totais no topo) ──
+        const rec0 = rRecebido.data || []
+        const pag0 = rPago.data || []
+        const fretesTop = [
+          ...(rFreteVen.data||[]).map((f:any)=>+f.frete_total||0),
+          ...(rFreteMad.data||[]).map((f:any)=>+f.frete_total||0),
+          ...(rFreteAvu.data||[]).map((f:any)=>+f.frete_total||0),
+        ].reduce((s,v)=>s+v,0)
+        const tVendas   = vendas.reduce((s:number,v:any)=>s+(+v.total_value||0),0)
+        const tCompras  = compras.reduce((s:number,c:any)=>s+(+c.total_value||0),0)
+        const tRecebido = rec0.reduce((s:number,p:any)=>s+(+p.value||0),0)
+        const tPago     = pag0.reduce((s:number,p:any)=>s+(+p.value||0),0)
+
+        // 4 caixas de total lado a lado
+        const pageW = doc.internal.pageSize.getWidth()
+        const cardW = (pageW - 24 - 9) / 4   // 12 margem cada lado, 3px gap
+        const cards: [string,string,[number,number,number]][] = [
+          ['TOTAL DE VENDAS', 'R$ '+fmtR(tVendas), [16,185,129]],
+          ['TOTAL DE COMPRAS', 'R$ '+fmtR(tCompras), [30,58,110]],
+          ['TOTAL DE FRETES', 'R$ '+fmtR(fretesTop), [245,158,11]],
+          ['RECEBIDO NO PERÍODO', 'R$ '+fmtR(tRecebido), [59,130,246]],
+        ]
+        cards.forEach((c,i)=>{
+          const cx = 12 + i*(cardW+3)
+          doc.setFillColor(c[2][0],c[2][1],c[2][2])
+          doc.roundedRect(cx, y, cardW, 18, 2, 2, 'F')
+          doc.setTextColor(255,255,255); doc.setFontSize(6); doc.setFont('helvetica','bold')
+          doc.text(c[0], cx+3, y+6)
+          doc.setFontSize(10)
+          doc.text(c[1], cx+3, y+14)
+        })
+        y += 25
+        doc.setTextColor(20,20,20)
 
         // ── Seção 1: Compras (detalhado) ──
         doc.setFontSize(11); doc.setTextColor(0,212,255)
@@ -553,34 +587,45 @@ export default function ReportsPage({ profile, can }: Props) {
           y = (doc as any).lastAutoTable.finalY + 10
         }
 
-        // ── Seção 3: Saldo ──
-        if (y > 250) { doc.addPage(); y = 20 }
-        doc.setFontSize(11); doc.setTextColor(0,212,255)
-        doc.text('Saldo da Conta Corrente', 12, y)
-        y += 5
-        doc.setFontSize(9); doc.setTextColor(20,20,20)
+        // ── CONTA CORRENTE SIMPLIFICADA (tabela, linha a linha) ──
+        if (y > 230) { doc.addPage(); y = 20 }
+        doc.setFontSize(12); doc.setTextColor(0,0,0); doc.setFont('helvetica','bold')
+        doc.text('Conta Corrente Simplificada', 12, y)
+        y += 4
         if (saldo) {
           const freteDev = +saldo.frete_devido||0
           const fretePg  = +saldo.frete_pago||0
-          // total_pago da view já inclui o frete pago; mostra só a parte que não é frete
           const pagoSemFrete = (+saldo.total_pago||0) - fretePg
-          // débitos extras da view já incluem o frete devido; mostra só a parte que não é frete
           const debitosSemFrete = (+saldo.debitos_extras||0) - freteDev
-          const linhas = [
-            `Total Compras: R$ ${fmtR(+saldo.total_compras||0)}`,
-            `Total Vendas: R$ ${fmtR(+saldo.total_vendas||0)}`,
-            `Recebido: R$ ${fmtR(+saldo.total_recebido||0)}  |  Pago: R$ ${fmtR(pagoSemFrete)}`,
-            `Créditos: R$ ${fmtR(+saldo.creditos_extras||0)}  |  Débitos: R$ ${fmtR(debitosSemFrete)}`,
-            `Frete devido: R$ ${fmtR(freteDev)}  |  Frete pago: R$ ${fmtR(fretePg)}`,
+          const linhasCC: [string,string,boolean][] = [
+            ['Total de vendas (ele me deve)', 'R$ '+fmtR(+saldo.total_vendas||0), false],
+            ['Recebido dele', '- R$ '+fmtR(+saldo.total_recebido||0), false],
+            ['Créditos a favor dele', 'R$ '+fmtR(+saldo.creditos_extras||0), false],
+            ['Total de compras (eu devo)', 'R$ '+fmtR(+saldo.total_compras||0), false],
+            ['Frete devido a ele', 'R$ '+fmtR(freteDev), false],
+            ['Outros débitos', 'R$ '+fmtR(debitosSemFrete), false],
+            ['Pago a ele', '- R$ '+fmtR(pagoSemFrete), false],
+            ['Frete já pago', '- R$ '+fmtR(fretePg), false],
           ]
-          linhas.forEach(l => { doc.text(l, 12, y); y += 5 })
-          doc.setFont('helvetica','bold'); doc.setFontSize(11)
-          doc.setTextColor(saldo.saldo_final>=0?34:239, saldo.saldo_final>=0?197:68, saldo.saldo_final>=0?94:68)
-          doc.text(`SALDO: R$ ${fmtR(+saldo.saldo_final||0)} (${saldo.situacao})`, 12, y)
-          y += 10
+          autoTable(doc, {
+            startY: y + 2,
+            body: linhasCC.map(l=>[l[0], l[1]]),
+            foot: [[`SALDO FINAL  (${saldo.situacao})`, 'R$ '+fmtR(+saldo.saldo_final||0)]],
+            styles: { fontSize:8, cellPadding:2.5 },
+            columnStyles: { 0:{cellWidth:'auto'}, 1:{halign:'right',cellWidth:50,fontStyle:'bold'} },
+            bodyStyles: { textColor:[30,30,30] },
+            footStyles: {
+              fillColor: saldo.saldo_final>=0 ? [16,185,129] : [220,80,80],
+              textColor:[255,255,255], fontStyle:'bold', fontSize:10,
+            },
+            alternateRowStyles: { fillColor:[245,247,250] },
+            theme:'grid',
+          })
+          y = (doc as any).lastAutoTable.finalY + 10
         } else {
-          doc.text('Sem movimentação de conta corrente para este parceiro.', 12, y)
-          y += 10
+          doc.setFontSize(9); doc.setFont('helvetica','normal')
+          doc.text('Sem movimentação de conta corrente para este parceiro.', 12, y+6)
+          y += 12
         }
 
         doc.save(`Parceiro_${parceiroNome.replace(/\s+/g,'')}_${dateStr.replace(/\//g,'-')}.pdf`)
