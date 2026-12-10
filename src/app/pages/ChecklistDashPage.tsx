@@ -1,0 +1,178 @@
+'use client'
+import { useEffect, useState } from 'react'
+import { supabase } from '@/lib/supabase'
+import { Empty } from '@/components/ui'
+import toast from 'react-hot-toast'
+import type { UserProfile } from '@/types'
+
+interface Props { profile: UserProfile|null; can:(p:string)=>boolean }
+
+interface Preench {
+  id: string; machine_nome: string; operador_nome: string; data: string; turno: string|null; created_at: string;
+  n_conf?: number; n_nao?: number; n_total?: number;
+}
+interface Ocorr {
+  id: string; machine_nome: string; operador_nome: string; descricao: string; avisado_quem: string|null; gravidade: string; data: string; resolvido: boolean;
+}
+
+const hoje = () => new Date().toISOString().slice(0,10)
+const diasAtras = (n:number) => { const d=new Date(); d.setDate(d.getDate()-n); return d.toISOString().slice(0,10) }
+const fmtData = (s:string) => s ? s.split('-').reverse().join('/') : ''
+const fmtHora = (s:string) => s ? new Date(s).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : ''
+
+const GRAV: Record<string,{cor:string;lbl:string}> = {
+  alta:  { cor:'#ef4444', lbl:'Alta' },
+  media: { cor:'#f59e0b', lbl:'Média' },
+  baixa: { cor:'#10b981', lbl:'Baixa' },
+}
+
+function Painel({ titulo, valor, cor, sub }: any) {
+  return (
+    <div style={{background:'var(--bg2)',border:'1px solid var(--bd)',borderRadius:'14px',padding:'16px'}}>
+      <div style={{fontSize:'11px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>{titulo}</div>
+      <div style={{fontSize:'26px',fontWeight:800,color:cor||'var(--t1)',fontFamily:"'Sora',system-ui",marginTop:'4px'}}>{valor}</div>
+      {sub && <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'2px'}}>{sub}</div>}
+    </div>
+  )
+}
+
+export default function ChecklistDashPage({ profile, can }: Props) {
+  const [periodo, setPeriodo] = useState('hoje')
+  const [preench, setPreench] = useState<Preench[]>([])
+  const [ocorr, setOcorr]     = useState<Ocorr[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => { load() }, [periodo])
+
+  function range(): [string,string] {
+    if (periodo==='hoje') return [hoje(), hoje()]
+    if (periodo==='7d')   return [diasAtras(6), hoje()]
+    return [diasAtras(29), hoje()]
+  }
+
+  async function load() {
+    setLoading(true)
+    const [de, ate] = range()
+    const { data: pre } = await supabase
+      .from('checklist_preenchimentos')
+      .select('id,machine_nome,operador_nome,data,turno,created_at')
+      .gte('data', de).lte('data', ate)
+      .order('created_at', { ascending:false })
+    const lista = (pre || []) as Preench[]
+
+    // contar respostas por preenchimento
+    if (lista.length) {
+      const ids = lista.map(p=>p.id)
+      const { data: resps } = await supabase
+        .from('checklist_respostas')
+        .select('preenchimento_id,status')
+        .in('preenchimento_id', ids)
+      const cont: Record<string,{c:number;n:number}> = {}
+      ;(resps||[]).forEach((r:any)=>{
+        cont[r.preenchimento_id] = cont[r.preenchimento_id] || {c:0,n:0}
+        if (r.status==='conforme') cont[r.preenchimento_id].c++
+        else if (r.status==='nao_conforme') cont[r.preenchimento_id].n++
+      })
+      lista.forEach(p=>{
+        const c = cont[p.id]||{c:0,n:0}
+        p.n_conf=c.c; p.n_nao=c.n; p.n_total=c.c+c.n
+      })
+    }
+    setPreench(lista)
+
+    const { data: oc } = await supabase
+      .from('checklist_ocorrencias')
+      .select('*')
+      .gte('data', de).lte('data', ate)
+      .order('created_at', { ascending:false })
+    setOcorr((oc || []) as Ocorr[])
+    setLoading(false)
+  }
+
+  async function resolver(id: string, atual: boolean) {
+    const { error } = await supabase.from('checklist_ocorrencias').update({ resolvido: !atual }).eq('id', id)
+    if (error) { toast.error('Erro: '+error.message); return }
+    setOcorr(ocorr.map(o=> o.id===id ? { ...o, resolvido: !atual } : o))
+  }
+
+  const totalPreench = preench.length
+  const totalNaoConf = preench.reduce((s,p)=>s+(p.n_nao||0),0)
+  const ocorrAbertas = ocorr.filter(o=>!o.resolvido)
+
+  if (loading) return <div style={{padding:'20px',color:'var(--t3)'}}>Carregando…</div>
+
+  return (
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:'10px',marginBottom:'16px'}}>
+        <div style={{fontWeight:800,fontSize:'16px',color:'var(--t1)'}}>Dashboard de Checklists</div>
+        <div style={{display:'flex',gap:'6px'}}>
+          {[['hoje','Hoje'],['7d','7 dias'],['30d','30 dias']].map(([v,l])=>(
+            <button key={v} onClick={()=>setPeriodo(v)}
+              style={{padding:'6px 14px',borderRadius:'20px',border:'1px solid var(--bd)',cursor:'pointer',fontSize:'12px',fontWeight:600,
+                background: periodo===v?'var(--ac)':'transparent', color: periodo===v?'#fff':'var(--t3)'}}>{l}</button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:'12px',marginBottom:'20px'}}>
+        <Painel titulo="Checklists" valor={totalPreench} cor="#0d9488" />
+        <Painel titulo="Itens não conformes" valor={totalNaoConf} cor={totalNaoConf>0?'#f59e0b':'#10b981'} />
+        <Painel titulo="Ocorrências abertas" valor={ocorrAbertas.length} cor={ocorrAbertas.length>0?'#ef4444':'#10b981'} />
+      </div>
+
+      {/* Ocorrências em aberto */}
+      {ocorrAbertas.length>0 && (
+        <div style={{marginBottom:'24px'}}>
+          <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)',marginBottom:'10px'}}>⚠️ Ocorrências em aberto</div>
+          <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+            {ocorrAbertas.map(o=>{
+              const g = GRAV[o.gravidade]||GRAV.media
+              return (
+                <div key={o.id} style={{padding:'12px',borderRadius:'12px',border:'1px solid',borderColor:g.cor,background:'var(--bg2)'}}>
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px',flexWrap:'wrap'}}>
+                    <div style={{flex:1,minWidth:'200px'}}>
+                      <div style={{display:'flex',gap:'8px',alignItems:'center',marginBottom:'4px'}}>
+                        <span style={{fontSize:'11px',fontWeight:800,color:g.cor,border:`1px solid ${g.cor}`,borderRadius:'6px',padding:'1px 7px'}}>{g.lbl}</span>
+                        <span style={{fontWeight:700,fontSize:'13px',color:'var(--t1)'}}>{o.machine_nome}</span>
+                        <span style={{fontSize:'11px',color:'var(--t3)'}}>{fmtData(o.data)}</span>
+                      </div>
+                      <div style={{fontSize:'13px',color:'var(--t1)',marginBottom:'4px'}}>{o.descricao}</div>
+                      <div style={{fontSize:'11px',color:'var(--t3)'}}>
+                        Operador: {o.operador_nome}{o.avisado_quem?` · Avisado: ${o.avisado_quem}`:''}
+                      </div>
+                    </div>
+                    <button onClick={()=>resolver(o.id,o.resolvido)}
+                      style={{border:'1px solid #10b981',background:'transparent',color:'#10b981',borderRadius:'8px',padding:'6px 12px',cursor:'pointer',fontSize:'12px',fontWeight:600,whiteSpace:'nowrap'}}>
+                      ✓ Resolver
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Preenchimentos */}
+      <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)',marginBottom:'10px'}}>Checklists preenchidos</div>
+      {preench.length===0 ? (
+        <Empty icon="📋" text="Nenhum checklist no período." />
+      ) : (
+        <div style={{background:'var(--bg2)',border:'1px solid var(--bd)',borderRadius:'12px',overflow:'hidden'}}>
+          <div style={{display:'grid',gridTemplateColumns:'1.4fr 1.4fr .8fr .8fr .8fr',gap:'8px',padding:'10px 14px',borderBottom:'1px solid var(--bd)',fontSize:'11px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase'}}>
+            <span>Máquina</span><span>Operador</span><span>Data/Hora</span><span style={{textAlign:'center'}}>Conf.</span><span style={{textAlign:'center'}}>Não conf.</span>
+          </div>
+          {preench.map(p=>(
+            <div key={p.id} style={{display:'grid',gridTemplateColumns:'1.4fr 1.4fr .8fr .8fr .8fr',gap:'8px',padding:'10px 14px',borderBottom:'1px solid var(--bd)',fontSize:'13px',alignItems:'center'}}>
+              <span style={{fontWeight:600,color:'var(--t1)'}}>{p.machine_nome}{p.turno?` · ${p.turno}`:''}</span>
+              <span style={{color:'var(--t2,var(--t1))'}}>{p.operador_nome}</span>
+              <span style={{fontSize:'12px',color:'var(--t3)'}}>{fmtData(p.data)} {fmtHora(p.created_at)}</span>
+              <span style={{textAlign:'center',color:'#10b981',fontWeight:700}}>{p.n_conf||0}</span>
+              <span style={{textAlign:'center',color:(p.n_nao||0)>0?'#ef4444':'var(--t3)',fontWeight:700}}>{p.n_nao||0}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
