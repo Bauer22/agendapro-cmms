@@ -12,6 +12,7 @@ interface Preench {
   id: string; machine_nome: string; operador_nome: string; data: string; turno: string|null; created_at: string;
   n_conf?: number; n_nao?: number; n_total?: number;
   aval_status?: string|null; aval_mensagem?: string|null; aval_por_nome?: string|null; aval_em?: string|null;
+  reaberto?: boolean;
 }
 interface RespDet { item_descricao: string; status: string; procedimento: string|null }
 
@@ -56,6 +57,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
   const [avStatus, setAvStatus]   = useState('aprovado')
   const [avMsg, setAvMsg]         = useState('')
   const [savingAval, setSavingAval] = useState(false)
+  const [modoVer, setModoVer] = useState(false)   // modal aberto só para visualizar
 
   useEffect(() => { load() }, [periodo])
   useEffect(() => { checarHorimetro() }, [])
@@ -76,7 +78,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
     const [de, ate] = range()
     const { data: pre } = await supabase
       .from('checklist_preenchimentos')
-      .select('id,machine_nome,operador_nome,data,turno,created_at,aval_status,aval_mensagem,aval_por_nome,aval_em')
+      .select('id,machine_nome,operador_nome,data,turno,created_at,aval_status,aval_mensagem,aval_por_nome,aval_em,reaberto')
       .gte('data', de).lte('data', ate)
       .order('created_at', { ascending:false })
     const lista = (pre || []) as Preench[]
@@ -116,15 +118,36 @@ export default function ChecklistDashPage({ profile, can }: Props) {
     setOcorr(ocorr.map(o=> o.id===id ? { ...o, resolvido: !atual } : o))
   }
 
-  async function abrirAval(p: Preench) {
-    setModalAval(p)
-    setAvStatus(p.aval_status || 'aprovado')
-    setAvMsg(p.aval_mensagem || '')
+  async function carregarRespostas(p: Preench) {
     const { data } = await supabase
       .from('checklist_respostas')
       .select('item_descricao,status,procedimento')
       .eq('preenchimento_id', p.id)
     setDetResp((data || []) as RespDet[])
+  }
+
+  async function abrirAval(p: Preench) {
+    setModoVer(false)
+    setModalAval(p)
+    setAvStatus(p.aval_status || 'aprovado')
+    setAvMsg(p.aval_mensagem || '')
+    carregarRespostas(p)
+  }
+
+  async function abrirVer(p: Preench) {
+    setModoVer(true)
+    setModalAval(p)
+    carregarRespostas(p)
+  }
+
+  async function reabrir(p: Preench) {
+    const motivo = window.prompt('Reabrir para o operador corrigir. Motivo (opcional):')
+    if (motivo === null) return   // cancelou
+    const patch = { reaberto: true, reaberto_motivo: motivo.trim() || null, reaberto_em: new Date().toISOString() }
+    const { error } = await supabase.from('checklist_preenchimentos').update(patch).eq('id', p.id)
+    if (error) { toast.error('Erro: '+error.message); return }
+    setPreench(preench.map(x=> x.id===p.id ? { ...x, reaberto: true } : x))
+    toast.success('Checklist reaberto para o operador corrigir ↩')
   }
 
   async function salvarAval() {
@@ -226,7 +249,11 @@ export default function ChecklistDashPage({ profile, can }: Props) {
               <span style={{fontSize:'12px',color:'var(--t3)'}}>{fmtData(p.data)} {fmtHora(p.created_at)}</span>
               <span style={{textAlign:'center',color:'#10b981',fontWeight:700}}>{p.n_conf||0}</span>
               <span style={{textAlign:'center',color:(p.n_nao||0)>0?'#ef4444':'var(--t3)',fontWeight:700}}>{p.n_nao||0}</span>
-              <div style={{textAlign:'center'}}>
+              <div style={{display:'flex',gap:'5px',justifyContent:'center',flexWrap:'wrap'}}>
+                <button onClick={()=>abrirVer(p)} title="Ver checklist"
+                  style={{border:'1px solid var(--bd)',background:'transparent',color:'var(--t2,var(--t1))',borderRadius:'8px',padding:'4px 8px',cursor:'pointer',fontSize:'11px',fontWeight:600}}>
+                  👁 Ver
+                </button>
                 {av ? (
                   <button onClick={()=>abrirAval(p)} title={p.aval_mensagem||''}
                     style={{border:`1px solid ${av.cor}`,background:'transparent',color:av.cor,borderRadius:'8px',padding:'4px 8px',cursor:'pointer',fontSize:'11px',fontWeight:700}}>
@@ -238,6 +265,14 @@ export default function ChecklistDashPage({ profile, can }: Props) {
                     Avaliar
                   </button>
                 )}
+                {p.reaberto ? (
+                  <span style={{fontSize:'10px',color:'#f59e0b',fontWeight:700,alignSelf:'center'}}>↩ reaberto</span>
+                ) : (
+                  <button onClick={()=>reabrir(p)} title="Devolver ao operador para corrigir"
+                    style={{border:'1px solid #f59e0b',background:'transparent',color:'#f59e0b',borderRadius:'8px',padding:'4px 8px',cursor:'pointer',fontSize:'11px',fontWeight:600}}>
+                    ↩ Reabrir
+                  </button>
+                )}
               </div>
             </div>
           )})}
@@ -246,12 +281,22 @@ export default function ChecklistDashPage({ profile, can }: Props) {
 
       {/* Modal de avaliação do supervisor */}
       <Modal open={!!modalAval} onClose={()=>setModalAval(null)}
-        title={modalAval ? `Avaliar checklist — ${modalAval.machine_nome}` : ''}
+        title={modalAval ? `${modoVer?'Checklist':'Avaliar checklist'} — ${modalAval.machine_nome}` : ''}
         footer={
-          <div style={{display:'flex',justifyContent:'flex-end',gap:'10px'}}>
-            <Btn onClick={()=>setModalAval(null)}>Cancelar</Btn>
-            <Btn variant="primary" onClick={salvarAval} disabled={savingAval}>{savingAval?'Salvando…':'💾 Salvar avaliação'}</Btn>
-          </div>
+          modoVer ? (
+            <div style={{display:'flex',justifyContent:'space-between',gap:'10px'}}>
+              <Btn onClick={()=>{ if(modalAval) reabrir(modalAval); setModalAval(null) }}>↩ Reabrir p/ operador</Btn>
+              <div style={{display:'flex',gap:'10px'}}>
+                <Btn onClick={()=>window.print()}>🖨️ Imprimir</Btn>
+                <Btn variant="primary" onClick={()=>setModalAval(null)}>Fechar</Btn>
+              </div>
+            </div>
+          ) : (
+            <div style={{display:'flex',justifyContent:'flex-end',gap:'10px'}}>
+              <Btn onClick={()=>setModalAval(null)}>Cancelar</Btn>
+              <Btn variant="primary" onClick={salvarAval} disabled={savingAval}>{savingAval?'Salvando…':'💾 Salvar avaliação'}</Btn>
+            </div>
+          )
         }>
         {modalAval && (
           <div>
@@ -278,22 +323,34 @@ export default function ChecklistDashPage({ profile, can }: Props) {
               ))}
             </div>
 
-            {/* Avaliação do supervisor */}
-            <div style={{fontWeight:700,fontSize:'13px',color:'var(--t1)',marginBottom:'8px'}}>Sua avaliação</div>
-            <div style={{display:'flex',gap:'8px',marginBottom:'12px',flexWrap:'wrap'}}>
-              {Object.entries(AVAL).map(([k,v])=>(
-                <button key={k} onClick={()=>setAvStatus(k)}
-                  style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
-                    borderColor: avStatus===k?v.cor:'var(--bd)',
-                    background: avStatus===k?v.cor:'transparent',
-                    color: avStatus===k?'#fff':'var(--t3)'}}>{v.lbl}</button>
-              ))}
-            </div>
-            <textarea value={avMsg} onChange={e=>setAvMsg(e.target.value)} rows={3}
-              placeholder="Mensagem / orientação ao operador (opcional)"
-              style={{width:'100%',padding:'10px 12px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'13px',resize:'vertical'}} />
+            {/* Avaliação do supervisor — só no modo avaliar */}
+            {!modoVer && (
+              <>
+                <div style={{fontWeight:700,fontSize:'13px',color:'var(--t1)',marginBottom:'8px'}}>Sua avaliação</div>
+                <div style={{display:'flex',gap:'8px',marginBottom:'12px',flexWrap:'wrap'}}>
+                  {Object.entries(AVAL).map(([k,v])=>(
+                    <button key={k} onClick={()=>setAvStatus(k)}
+                      style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                        borderColor: avStatus===k?v.cor:'var(--bd)',
+                        background: avStatus===k?v.cor:'transparent',
+                        color: avStatus===k?'#fff':'var(--t3)'}}>{v.lbl}</button>
+                  ))}
+                </div>
+                <textarea value={avMsg} onChange={e=>setAvMsg(e.target.value)} rows={3}
+                  placeholder="Mensagem / orientação ao operador (opcional)"
+                  style={{width:'100%',padding:'10px 12px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'13px',resize:'vertical'}} />
+              </>
+            )}
 
-            {modalAval.aval_em && (
+            {/* No modo ver, mostra a avaliação existente (se houver) */}
+            {modoVer && modalAval.aval_status && (
+              <div style={{padding:'10px 12px',borderRadius:'10px',border:'1px solid var(--bd)',background:'var(--bg)',fontSize:'12px',color:'var(--t1)'}}>
+                <b>Avaliação:</b> {(AVAL as any)[modalAval.aval_status]?.lbl || modalAval.aval_status}
+                {modalAval.aval_mensagem ? ` — ${modalAval.aval_mensagem}` : ''}
+              </div>
+            )}
+
+            {modalAval.aval_em && !modoVer && (
               <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'8px'}}>
                 Última avaliação por {modalAval.aval_por_nome} em {fmtData((modalAval.aval_em||'').slice(0,10))}
               </div>
