@@ -156,7 +156,8 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   }
   function delOc(i: number) { setOcorr(ocorr.filter((_,x)=>x!==i)) }
 
-  const bloqueado = !!selMaq && !selMaq.permite_multiplos_dia && jaFeito.length>0
+  // Reaberto para correção: nunca bloqueia (o operador precisa editar o preenchimento de hoje).
+  const bloqueado = !!selMaq && !editandoId && !selMaq.permite_multiplos_dia && jaFeito.length>0
   const respArr = Object.values(resp)
   const faltam = respArr.filter(r => r.status===null).length
   const naoConf = respArr.filter(r => r.status==='nao_conforme')
@@ -365,7 +366,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       <div style={{fontWeight:800,fontSize:'18px',color:'var(--t1)'}}>{selMaq.name}</div>
       <div style={{fontSize:'12px',color:'var(--t3)',marginBottom:'12px'}}>{selMaq.sector||''} · {hoje().split('-').reverse().join('/')}</div>
 
-      {jaFeito.length>0 && (
+      {jaFeito.length>0 && !editandoId && (
         <div style={{padding:'10px 12px',borderRadius:'10px',marginBottom:'12px',fontSize:'12px',
           background: bloqueado ? 'rgba(239,68,68,.1)' : 'rgba(167,139,250,.12)',
           color: bloqueado ? '#ef4444' : '#a78bfa',border:'1px solid currentColor'}}>
