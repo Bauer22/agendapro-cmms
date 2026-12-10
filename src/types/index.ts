@@ -1,6 +1,6 @@
 export interface UserProfile {
   id: string; email: string; display_name: string;
-  role: 'superadmin'|'admin'|'supervisor'|'operator'|'viewer'|'cliente';
+  role: 'superadmin'|'admin'|'supervisor'|'operator'|'viewer'|'cliente'|'op_checklist';
   company_id?: string; shift?: string; sector?: string; blocked?: boolean;
   cliente_cadastro_id?: string;  // quando role='cliente', aponta pro cadastros.id
 }
