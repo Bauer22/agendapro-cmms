@@ -11,6 +11,14 @@ interface Props { profile: UserProfile|null; can:(p:string)=>boolean; onNavigate
 const money = (v:number) => `R$ ${(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}`
 
 export default function DashPage({ profile, can, onNavigate }: Props) {
+  // ── Visibilidade por cargo no Início (dados sigilosos) ──
+  // Financeiro (faturamento, despesas, resultado, centro de custo): só admin/superadmin.
+  // Produção/operação (madeira, produzido, vendas, OEE): gerente + admin + superadmin.
+  // Operador: só manutenção/mecânica (OS, checklists, alertas, paradas).
+  const role = profile?.role || ''
+  const verFinanceiro = role==='admin' || role==='superadmin'
+  const verProducao   = verFinanceiro || role==='supervisor' || role==='gerente'
+
   const [data, setData]     = useState<any>({})
   const [chkDia, setChkDia] = useState<any[]>([])
   const [period, setPeriod] = useState<'mes'|'30d'|'ano'|'custom'>('mes')
@@ -50,6 +58,43 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   async function load() {
     try {
       const today = new Date().toISOString().split('T')[0]
+
+      // ── OPERADOR: só dados de manutenção/mecânica. Não busca vendas/finanças/produção. ──
+      if (!verProducao) {
+        const [os, mach, maint, tasks, parts, downtime] = await Promise.all([
+          supabase.from('work_orders').select('*'),
+          supabase.from('machines').select('*'),
+          supabase.from('maintenance').select('*').order('date',{ascending:false}).limit(5),
+          supabase.from('tasks').select('*').eq('date', today),
+          supabase.from('parts').select('stock,min_stock,name,unit,code'),
+          supabase.from('downtime_records').select('*').eq('status','open'),
+        ])
+        const osList = os.data||[]
+        const machList = mach.data||[]
+        // alertas de peças com estoque baixo (mecânica)
+        const alerts:any[] = (parts.data||[])
+          .filter((p:any)=> p.min_stock!=null && p.stock<=p.min_stock)
+          .map((p:any)=>({ level:'rd', title:`Estoque baixo: ${p.name}`, sub:`${p.stock}${p.unit||''} (mín ${p.min_stock})` }))
+        setData({
+          osOpen:     osList.filter((o:any)=>o.status==='open').length,
+          osProgress: osList.filter((o:any)=>o.status==='progress').length,
+          osDone:     osList.filter((o:any)=>o.status==='done').length,
+          osOverdue:  osList.filter((o:any)=>o.due_date&&o.due_date<today&&o.status!=='done'&&o.status!=='cancelled').length,
+          machines:   machList.length,
+          openDowntime:(downtime.data||[]).length,
+          alerts: alerts.slice(0,8),
+          recentOS: osList.filter((o:any)=>o.open_date===today||o.status==='progress').slice(0,5),
+          todayTasks:(tasks.data||[]),
+          recentMaint:(maint.data||[]),
+          osAll: osList,
+          pareto: [],
+          // tudo financeiro/produção zerado (não acessível a operador)
+          salesTotal:0, totalDesp:0, woodValTotal:0, freteDevido:0, ccRows:[],
+          woodTonsTotal:0, prodM3:0, salesTons:0, avgOEE:'—',
+        })
+        return
+      }
+
       const now2 = new Date()
       let monthStart: string, rangeEnd: string = today
       if (period === 'mes')      monthStart = new Date(now2.getFullYear(), now2.getMonth(), 1).toISOString().split('T')[0]
@@ -240,8 +285,8 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
 
   return (
     <div>
-      {/* Painel de produção do dia (auto-refresh 5 min) */}
-      <PainelProducaoDia />
+      {/* Painel de produção do dia (auto-refresh 5 min) — gerente + admin */}
+      {verProducao && <PainelProducaoDia />}
 
       {/* Checklists de hoje — mesmo visual da Produção */}
       <div className="rounded-2xl p-3.5 mb-3" style={{
@@ -313,16 +358,18 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         <KpiTech icon="🚨" label="Atrasadas"   valor={data.osOverdue||0}  cor={data.osOverdue>0?'#ef4444':'#22c55e'} onClick={()=>onNavigate('os')} />
       </div>
 
-      {/* New Modules KPIs */}
+      {/* New Modules KPIs — produção/comercial (gerente + admin) */}
+      {verProducao && (
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
         {data.avgOEE&&data.avgOEE!=='—'&&<KpiTech icon="⚙️" label="OEE Médio" valor={`${data.avgOEE}%`} cor="#a78bfa" />}
         {data.woodM3&&parseFloat(data.woodM3)>0&&<KpiTech icon="🪵" label="Madeira/mês" valor={`${data.woodM3}m³`} cor="#2fa89a" />}
         {data.salesOpen>0&&<KpiTech icon="🛒" label="Pedidos abertos" valor={data.salesOpen} cor="#eab308" onClick={()=>onNavigate('sales')} />}
         {data.avgAudit&&<KpiTech icon="📊" label="Score Auditoria" valor={`${data.avgAudit}%`} cor={data.avgAudit>=80?'#22c55e':data.avgAudit>=60?'#eab308':'#ef4444'} />}
       </div>
+      )}
 
-      {/* ═══ FINANCEIRO DO PERÍODO ═══ */}
-      {(data.salesTotal > 0 || data.totalDesp > 0 || data.woodValTotal > 0 || data.freteDevido > 0) && (
+      {/* ═══ FINANCEIRO DO PERÍODO ═══ (só admin/superadmin) */}
+      {verFinanceiro && (data.salesTotal > 0 || data.totalDesp > 0 || data.woodValTotal > 0 || data.freteDevido > 0) && (
         <PainelBox titulo="💰 Financeiro do período" cor="rgba(232,130,44,.06)">
           {[
             ['Faturamento (vendas)', money(data.salesTotal), 'var(--gn)'],
@@ -349,8 +396,8 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         </PainelBox>
       )}
 
-      {/* ═══ DESPESAS POR CENTRO DE CUSTO ═══ */}
-      {data.ccRows?.length > 0 && (
+      {/* ═══ DESPESAS POR CENTRO DE CUSTO ═══ (só admin/superadmin) */}
+      {verFinanceiro && data.ccRows?.length > 0 && (
         <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
           <div style={{fontSize:'10px',fontWeight:700,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>
             📊 DESPESAS POR CENTRO DE CUSTO
@@ -372,8 +419,8 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         </div>
       )}
 
-      {/* ═══ OPERAÇÃO: MADEIRA / PRODUÇÃO / VENDAS ═══ */}
-      {(data.woodTonsTotal > 0 || data.prodM3 > 0 || data.salesTons > 0) && (
+      {/* ═══ OPERAÇÃO: MADEIRA / PRODUÇÃO / VENDAS ═══ (gerente + admin) */}
+      {verProducao && (data.woodTonsTotal > 0 || data.prodM3 > 0 || data.salesTons > 0) && (
         <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid rgba(34,197,94,.2)'}}>
           <div style={{fontSize:'10px',fontWeight:700,color:'var(--gn)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>
             🏭 OPERAÇÃO DO PERÍODO
