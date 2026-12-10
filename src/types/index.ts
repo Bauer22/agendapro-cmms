@@ -19,6 +19,7 @@ export interface Machine {
   oil_interval?: number; last_oil_hours?: number; last_oil_date?: string;
   pm_plan?: any[]; components?: any[]; created_at?: string;
   year?: string | number; serial?: string; notes?: string;
+  permite_multiplos_dia?: boolean;
 }
 export interface Part {
   id: string; company_id: string; code: string; name: string;
