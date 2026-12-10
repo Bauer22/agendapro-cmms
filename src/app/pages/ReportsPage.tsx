@@ -463,41 +463,7 @@ export default function ReportsPage({ profile, can }: Props) {
           y = (doc as any).lastAutoTable.finalY + 10
         }
 
-        // ── Seção 4: Viagens por motorista, agrupadas por tipo — só se houver ──
-        // chave = "motorista||tipo" — tipo é "MADEIRA {fornecedor}" para compras
-        // ou o nome do produto para vendas (ex: LAMINA, ROLETE)
-        const viagens: Record<string,{motorista:string,tipo:string,qtd:number,peso:number}> = {}
-        const addViagem = (mot: string, tipo: string, peso: number) => {
-          const key = `${mot}||${tipo}`
-          if (!viagens[key]) viagens[key] = {motorista:mot, tipo, qtd:0, peso:0}
-          viagens[key].qtd += 1
-          viagens[key].peso += peso
-        }
-        compras.forEach((r:any) => {
-          addViagem(r.driver || 'Não informado', `MADEIRA ${parceiroNome.toUpperCase()}`, +r.weight_tons || 0)
-        })
-        vendas.forEach((r:any) => {
-          addViagem(r.driver || 'Não informado', (r.product_name || 'PRODUTO NÃO INFORMADO').toUpperCase(), +r.weight_tons || 0)
-        })
-        const linhasViagem = Object.values(viagens).sort((a,b) => a.motorista.localeCompare(b.motorista) || a.tipo.localeCompare(b.tipo))
-        if (linhasViagem.length > 0) {
-          if (y > 250) { doc.addPage(); y = 20 }
-          doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(0,212,255)
-          doc.text('Viagens por Motorista', 12, y)
-          const totViag = linhasViagem.reduce((s,v)=>s+v.qtd,0)
-          const totViagPeso = linhasViagem.reduce((s,v)=>s+v.peso,0)
-          autoTable(doc, {
-            startY: y+3,
-            head: [['Motorista','Tipo de Viagem','Viagens','Peso Total (t)']],
-            body: linhasViagem.map(v => [v.motorista, v.tipo, `${v.qtd}`, `${v.peso.toFixed(1)}`]),
-            foot: [['','TOTAL', `${totViag}`, `${totViagPeso.toFixed(1)} t`]],
-            styles: { fontSize:7, cellPadding:2 },
-            headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
-            footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
-            alternateRowStyles: { fillColor:[241,245,249] },
-          })
-          y = (doc as any).lastAutoTable.finalY + 10
-        }
+        // (Seção "Viagens por Motorista" removida — não usada no relatório do parceiro)
 
         // ── Seção: Pagamentos Recebidos no período ──
         const recebidos = rRecebido.data || []
@@ -610,28 +576,22 @@ export default function ReportsPage({ profile, can }: Props) {
         if (saldo) {
           const freteDev = +saldo.frete_devido||0
           const fretePg  = +saldo.frete_pago||0
-          const pagoSemFrete = (+saldo.total_pago||0) - fretePg
-          const debitosSemFrete = (+saldo.debitos_extras||0) - freteDev
-          const linhasCC: [string,string,boolean][] = [
-            ['Total de vendas (ele me deve)', 'R$ '+fmtR(+saldo.total_vendas||0), false],
-            ['Recebido dele', '- R$ '+fmtR(+saldo.total_recebido||0), false],
-            ['Créditos a favor dele', 'R$ '+fmtR(+saldo.creditos_extras||0), false],
-            ['Total de compras (eu devo)', 'R$ '+fmtR(+saldo.total_compras||0), false],
-            ['Frete devido a ele', 'R$ '+fmtR(freteDev), false],
-            ['Outros débitos', 'R$ '+fmtR(debitosSemFrete), false],
-            ['Pago a ele', '- R$ '+fmtR(pagoSemFrete), false],
-            ['Frete já pago', '- R$ '+fmtR(fretePg), false],
+          const totalFretes = freteDev + fretePg
+          const linhasCC: [string,string][] = [
+            ['Total de vendas', 'R$ '+fmtR(+saldo.total_vendas||0)],
+            ['Total de recebimentos', 'R$ '+fmtR(+saldo.total_recebido||0)],
+            ['Total de fretes', 'R$ '+fmtR(totalFretes)],
           ]
           autoTable(doc, {
             startY: y + 2,
             body: linhasCC.map(l=>[l[0], l[1]]),
-            foot: [[`SALDO FINAL  (${saldo.situacao})`, 'R$ '+fmtR(+saldo.saldo_final||0)]],
-            styles: { fontSize:8, cellPadding:2.5 },
-            columnStyles: { 0:{cellWidth:'auto'}, 1:{halign:'right',cellWidth:50,fontStyle:'bold'} },
+            foot: [[`SALDO ${(+saldo.saldo_final||0) >= 0 ? 'A RECEBER' : 'A PAGAR'}`, 'R$ '+fmtR(Math.abs(+saldo.saldo_final||0))]],
+            styles: { fontSize:9, cellPadding:3 },
+            columnStyles: { 0:{cellWidth:'auto'}, 1:{halign:'right',cellWidth:55,fontStyle:'bold'} },
             bodyStyles: { textColor:[30,30,30] },
             footStyles: {
-              fillColor: saldo.saldo_final>=0 ? [16,185,129] : [220,80,80],
-              textColor:[255,255,255], fontStyle:'bold', fontSize:10,
+              fillColor: (+saldo.saldo_final||0)>=0 ? [16,185,129] : [220,80,80],
+              textColor:[255,255,255], fontStyle:'bold', fontSize:11,
             },
             alternateRowStyles: { fillColor:[245,247,250] },
             theme:'grid',
