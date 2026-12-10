@@ -450,15 +450,22 @@ export default function ReportsPage({ profile, can }: Props) {
           doc.text(`Vendas (${vendas.length})`, 12, y)
           const totVendaT = vendas.reduce((s:number,v:any)=>s+(+v.weight_tons||0),0)
           const totVendaV = vendas.reduce((s:number,v:any)=>s+(+v.total_value||0),0)
+          const mediaVendaTon = totVendaT>0 ? totVendaV/totVendaT : 0   // R$/t médio ponderado
           autoTable(doc, {
             startY: y+3,
-            head: [['Data','Produto','Peso (t)','Valor','Motorista','Placa']],
-            body: vendas.map((v:any)=>[fmtD(v.sale_date), v.product_name||'—', `${(+v.weight_tons||0).toFixed(2)}`, `R$ ${fmtR(v.total_value||0)}`, v.driver||'—', v.plate||'—']),
-            foot: [['','TOTAL', totVendaT.toFixed(2)+' t', 'R$ '+fmtR(totVendaV), '', '']],
+            head: [['Data','Produto','Peso (t)','Valor','R$/t','Motorista','Placa']],
+            body: vendas.map((v:any)=>{
+              const ton = +v.weight_tons||0
+              const val = +v.total_value||0
+              return [fmtD(v.sale_date), v.product_name||'—', ton.toFixed(2), `R$ ${fmtR(val)}`,
+                ton>0 ? 'R$ '+fmtR(val/ton) : '—', v.driver||'—', v.plate||'—']
+            }),
+            foot: [['','TOTAL', totVendaT.toFixed(2)+' t', 'R$ '+fmtR(totVendaV), totVendaT>0?'R$ '+fmtR(mediaVendaTon):'—', '', '']],
             styles: { fontSize:7, cellPadding:2 },
             headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
             footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
             alternateRowStyles: { fillColor:[241,245,249] },
+            columnStyles: { 3:{halign:'right'}, 4:{halign:'right'} },
           })
           y = (doc as any).lastAutoTable.finalY + 10
         }
