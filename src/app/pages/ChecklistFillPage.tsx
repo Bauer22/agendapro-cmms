@@ -1,0 +1,285 @@
+'use client'
+import { useEffect, useState } from 'react'
+import { supabase } from '@/lib/supabase'
+import { Btn, Empty } from '@/components/ui'
+import toast from 'react-hot-toast'
+import type { Machine, UserProfile } from '@/types'
+
+interface Props { profile: UserProfile|null; can:(p:string)=>boolean }
+
+interface Item { id: string; descricao: string }
+interface Resp { item_id: string; item_descricao: string; status: 'conforme'|'nao_conforme'|null; procedimento: string }
+interface Ocorrencia { descricao: string; avisado_quem: string; gravidade: string }
+
+const hoje = () => new Date().toISOString().slice(0,10)
+
+export default function ChecklistFillPage({ profile, can }: Props) {
+  const [machines, setMachines] = useState<Machine[]>([])
+  const [selMaq, setSelMaq]     = useState<Machine|null>(null)
+  const [itens, setItens]       = useState<Item[]>([])
+  const [resp, setResp]         = useState<Record<string, Resp>>({})
+  const [ocorr, setOcorr]       = useState<Ocorrencia[]>([])
+  const [turno, setTurno]       = useState('')
+  const [obs, setObs]           = useState('')
+  const [loading, setLoading]   = useState(true)
+  const [saving, setSaving]     = useState(false)
+  const [jaFeito, setJaFeito]   = useState<{id:string;hora:string}[]>([])
+
+  const isGestor = can('users') || profile?.role==='superadmin' || profile?.role==='admin' || profile?.role==='supervisor'
+
+  useEffect(() => { load() }, [])
+
+  async function load() {
+    setLoading(true)
+    // Gestor vê todas; operador vê só as liberadas em operador_maquinas
+    if (isGestor) {
+      const { data } = await supabase.from('machines').select('*').order('name')
+      setMachines(data || [])
+    } else {
+      const { data: lib } = await supabase
+        .from('operador_maquinas')
+        .select('machine_id, machines(*)')
+        .eq('operador_id', profile?.id)
+      const maqs = (lib || []).map((r:any)=>r.machines).filter(Boolean)
+      setMachines(maqs)
+    }
+    setLoading(false)
+  }
+
+  async function abrir(m: Machine) {
+    setSelMaq(m)
+    setOcorr([]); setTurno(''); setObs('')
+    // itens ativos da máquina
+    const { data: its } = await supabase
+      .from('checklist_itens')
+      .select('id, descricao')
+      .eq('machine_id', m.id)
+      .eq('ativo', true)
+      .order('ordem')
+    const lista = (its || []) as Item[]
+    setItens(lista)
+    const r: Record<string,Resp> = {}
+    lista.forEach(it => { r[it.id] = { item_id: it.id, item_descricao: it.descricao, status: null, procedimento: '' } })
+    setResp(r)
+    // preenchimentos de hoje (p/ bloquear 2º checklist se não for carregadeira)
+    const { data: feitos } = await supabase
+      .from('checklist_preenchimentos')
+      .select('id, created_at')
+      .eq('machine_id', m.id)
+      .eq('data', hoje())
+      .order('created_at', { ascending:false })
+    setJaFeito((feitos || []).map((f:any)=>({ id:f.id, hora: new Date(f.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) })))
+  }
+
+  function marcar(itemId: string, status: 'conforme'|'nao_conforme') {
+    setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], status, procedimento: status==='conforme' ? '' : prev[itemId].procedimento } }))
+  }
+  function setProc(itemId: string, v: string) {
+    setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], procedimento: v } }))
+  }
+
+  function addOcorr() { setOcorr([...ocorr, { descricao:'', avisado_quem:'', gravidade:'media' }]) }
+  function setOc(i: number, campo: keyof Ocorrencia, v: string) {
+    const arr = [...ocorr]; arr[i] = { ...arr[i], [campo]: v }; setOcorr(arr)
+  }
+  function delOc(i: number) { setOcorr(ocorr.filter((_,x)=>x!==i)) }
+
+  const bloqueado = !!selMaq && !selMaq.permite_multiplos_dia && jaFeito.length>0
+  const respArr = Object.values(resp)
+  const faltam = respArr.filter(r => r.status===null).length
+  const naoConf = respArr.filter(r => r.status==='nao_conforme')
+  const procFaltando = naoConf.filter(r => !r.procedimento.trim()).length
+
+  async function salvar() {
+    if (!selMaq) return
+    if (itens.length && faltam>0) { toast.error(`Faltam ${faltam} itens para responder`); return }
+    if (procFaltando>0) { toast.error('Descreva o procedimento dos itens não conformes'); return }
+    setSaving(true)
+    try {
+      const { data: pre, error: e1 } = await supabase.from('checklist_preenchimentos').insert({
+        company_id: profile?.company_id,
+        machine_id: selMaq.id,
+        machine_nome: selMaq.name,
+        operador_id: profile?.id,
+        operador_nome: profile?.display_name || profile?.email,
+        data: hoje(),
+        turno: turno || null,
+        obs: obs || null,
+      }).select('id').single()
+      if (e1) throw e1
+      const preId = pre!.id
+
+      if (respArr.length) {
+        const rows = respArr.map(r => ({
+          preenchimento_id: preId,
+          item_id: r.item_id,
+          item_descricao: r.item_descricao,
+          status: r.status,
+          procedimento: r.status==='nao_conforme' ? r.procedimento.trim() : null,
+        }))
+        const { error: e2 } = await supabase.from('checklist_respostas').insert(rows)
+        if (e2) throw e2
+      }
+
+      const ocValidas = ocorr.filter(o => o.descricao.trim())
+      if (ocValidas.length) {
+        const rows = ocValidas.map(o => ({
+          company_id: profile?.company_id,
+          preenchimento_id: preId,
+          machine_id: selMaq.id,
+          machine_nome: selMaq.name,
+          operador_nome: profile?.display_name || profile?.email,
+          descricao: o.descricao.trim(),
+          avisado_quem: o.avisado_quem.trim() || null,
+          gravidade: o.gravidade,
+          data: hoje(),
+        }))
+        const { error: e3 } = await supabase.from('checklist_ocorrencias').insert(rows)
+        if (e3) throw e3
+      }
+
+      toast.success('Checklist salvo!')
+      setSelMaq(null)
+      load()
+    } catch (e:any) {
+      toast.error('Erro ao salvar: ' + (e.message||e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <div style={{padding:'20px',color:'var(--t3)'}}>Carregando…</div>
+
+  // ── Seleção de máquina ──
+  if (!selMaq) {
+    return (
+      <div>
+        <div style={{fontWeight:800,fontSize:'16px',color:'var(--t1)',marginBottom:'4px'}}>Checklist diário</div>
+        <div style={{fontSize:'13px',color:'var(--t3)',marginBottom:'16px'}}>Selecione a máquina para preencher.</div>
+        {machines.length===0 ? (
+          <Empty icon="🔒" text="Nenhuma máquina liberada para você. Fale com o gestor." />
+        ) : (
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(160px,1fr))',gap:'12px'}}>
+            {machines.map(m=>(
+              <button key={m.id} onClick={()=>abrir(m)}
+                style={{padding:'18px 14px',borderRadius:'14px',border:'1px solid var(--bd)',background:'var(--bg2)',cursor:'pointer',
+                  textAlign:'left',display:'flex',flexDirection:'column',gap:'6px'}}>
+                <span style={{fontSize:'24px'}}>🛠️</span>
+                <span style={{fontWeight:700,fontSize:'14px',color:'var(--t1)'}}>{m.name}</span>
+                <span style={{fontSize:'11px',color:'var(--t3)'}}>{m.sector||''}{m.permite_multiplos_dia?' · 🔁 vários/dia':''}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // ── Preenchimento ──
+  return (
+    <div style={{maxWidth:'640px',margin:'0 auto'}}>
+      <button onClick={()=>setSelMaq(null)} style={{border:'none',background:'none',color:'var(--ac)',cursor:'pointer',fontSize:'13px',marginBottom:'10px'}}>← Voltar</button>
+
+      <div style={{fontWeight:800,fontSize:'18px',color:'var(--t1)'}}>{selMaq.name}</div>
+      <div style={{fontSize:'12px',color:'var(--t3)',marginBottom:'12px'}}>{selMaq.sector||''} · {hoje().split('-').reverse().join('/')}</div>
+
+      {jaFeito.length>0 && (
+        <div style={{padding:'10px 12px',borderRadius:'10px',marginBottom:'12px',fontSize:'12px',
+          background: bloqueado ? 'rgba(239,68,68,.1)' : 'rgba(167,139,250,.12)',
+          color: bloqueado ? '#ef4444' : '#a78bfa',border:'1px solid currentColor'}}>
+          {bloqueado
+            ? `⚠️ Esta máquina já teve checklist hoje (${jaFeito.map(f=>f.hora).join(', ')}) e aceita apenas 1 por dia.`
+            : `Já preenchido hoje às ${jaFeito.map(f=>f.hora).join(', ')}. Como é carregadeira, pode preencher de novo.`}
+        </div>
+      )}
+
+      {bloqueado ? null : (
+        <>
+          {/* Turno opcional */}
+          <div style={{display:'flex',gap:'8px',marginBottom:'14px',flexWrap:'wrap'}}>
+            {['Manhã','Tarde','Noite'].map(t=>(
+              <button key={t} onClick={()=>setTurno(turno===t?'':t)}
+                style={{padding:'6px 14px',borderRadius:'20px',border:'1px solid var(--bd)',cursor:'pointer',fontSize:'12px',fontWeight:600,
+                  background: turno===t?'var(--ac)':'transparent', color: turno===t?'#fff':'var(--t3)'}}>{t}</button>
+            ))}
+          </div>
+
+          {/* Itens */}
+          {itens.length===0 ? (
+            <Empty icon="📋" text="Esta máquina ainda não tem itens de checklist cadastrados." />
+          ) : (
+            <div style={{display:'flex',flexDirection:'column',gap:'10px'}}>
+              {itens.map(it=>{
+                const r = resp[it.id]
+                return (
+                  <div key={it.id} style={{padding:'12px',borderRadius:'12px',border:'1px solid var(--bd)',background:'var(--bg2)'}}>
+                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',flexWrap:'wrap'}}>
+                      <span style={{fontWeight:600,fontSize:'14px',color:'var(--t1)',flex:1}}>{it.descricao}</span>
+                      <div style={{display:'flex',gap:'6px'}}>
+                        <button onClick={()=>marcar(it.id,'conforme')}
+                          style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                            borderColor: r?.status==='conforme'?'#16a34a':'var(--bd)',
+                            background: r?.status==='conforme'?'#16a34a':'transparent',
+                            color: r?.status==='conforme'?'#fff':'var(--t3)'}}>✅ Conforme</button>
+                        <button onClick={()=>marcar(it.id,'nao_conforme')}
+                          style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                            borderColor: r?.status==='nao_conforme'?'#ef4444':'var(--bd)',
+                            background: r?.status==='nao_conforme'?'#ef4444':'transparent',
+                            color: r?.status==='nao_conforme'?'#fff':'var(--t3)'}}>❌ Não conf.</button>
+                      </div>
+                    </div>
+                    {r?.status==='nao_conforme' && (
+                      <input value={r.procedimento} onChange={e=>setProc(it.id,e.target.value)}
+                        placeholder="Qual procedimento foi feito para ficar conforme?"
+                        style={{marginTop:'10px',width:'100%',padding:'9px 12px',borderRadius:'8px',border:'1px solid #ef4444',background:'var(--bg)',color:'var(--t1)',fontSize:'13px'}} />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          {/* Ocorrências */}
+          <div style={{marginTop:'20px'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'8px'}}>
+              <span style={{fontWeight:700,fontSize:'14px',color:'var(--t1)'}}>⚠️ Ocorrências / mau funcionamento</span>
+              <Btn onClick={addOcorr}>+ Ocorrência</Btn>
+            </div>
+            {ocorr.length===0 ? (
+              <div style={{fontSize:'12px',color:'var(--t3)'}}>Nenhuma ocorrência registrada.</div>
+            ) : ocorr.map((o,i)=>(
+              <div key={i} style={{padding:'12px',borderRadius:'12px',border:'1px solid #f59e0b',background:'rgba(245,158,11,.06)',marginBottom:'10px'}}>
+                <textarea value={o.descricao} onChange={e=>setOc(i,'descricao',e.target.value)}
+                  placeholder="Descreva o mau funcionamento…" rows={2}
+                  style={{width:'100%',padding:'9px 12px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'13px',marginBottom:'8px',resize:'vertical'}} />
+                <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
+                  <input value={o.avisado_quem} onChange={e=>setOc(i,'avisado_quem',e.target.value)}
+                    placeholder="A quem foi avisado?"
+                    style={{flex:1,minWidth:'140px',padding:'8px 10px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'13px'}} />
+                  <select value={o.gravidade} onChange={e=>setOc(i,'gravidade',e.target.value)}
+                    style={{padding:'8px 10px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'13px'}}>
+                    <option value="baixa">Baixa</option>
+                    <option value="media">Média</option>
+                    <option value="alta">Alta</option>
+                  </select>
+                  <button onClick={()=>delOc(i)} style={{border:'none',background:'none',cursor:'pointer',fontSize:'16px',color:'#ef4444'}}>🗑️</button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Observação + salvar */}
+          <textarea value={obs} onChange={e=>setObs(e.target.value)} placeholder="Observações gerais (opcional)" rows={2}
+            style={{marginTop:'16px',width:'100%',padding:'10px 12px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg2)',color:'var(--t1)',fontSize:'13px',resize:'vertical'}} />
+
+          <div style={{marginTop:'16px',display:'flex',justifyContent:'flex-end',gap:'10px',alignItems:'center'}}>
+            {itens.length>0 && faltam>0 && <span style={{fontSize:'12px',color:'var(--t3)'}}>Faltam {faltam} itens</span>}
+            <Btn variant="primary" onClick={salvar} disabled={saving}>
+              {saving ? 'Salvando…' : '💾 Salvar Checklist Diário'}
+            </Btn>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
