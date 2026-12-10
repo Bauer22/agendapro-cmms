@@ -22,7 +22,7 @@ const AVAL_LBL: Record<string,{cor:string;lbl:string;icon:string}> = {
   reprovado: { cor:'#ef4444', lbl:'Reprovado',     icon:'❌' },
 }
 interface Resp { item_id: string; item_descricao: string; status: 'conforme'|'nao_conforme'|null; procedimento: string;
-  tipo?: string; nivel?: string; litros?: string; reposto?: boolean|null }
+  tipo?: string; nivel?: string; litros?: string; reposto?: boolean|null; resolvido?: boolean|null }
 interface Ocorrencia { descricao: string; avisado_quem: string; gravidade: string }
 
 const hoje = () => new Date().toISOString().slice(0,10)
@@ -100,10 +100,15 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   }
 
   function marcar(itemId: string, status: 'conforme'|'nao_conforme') {
-    setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], status, procedimento: status==='conforme' ? '' : prev[itemId].procedimento } }))
+    setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], status,
+      procedimento: status==='conforme' ? '' : prev[itemId].procedimento,
+      resolvido: status==='conforme' ? null : prev[itemId].resolvido } }))
   }
   function setProc(itemId: string, v: string) {
     setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], procedimento: v } }))
+  }
+  function setResolvido(itemId: string, v: boolean) {
+    setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], resolvido: v } }))
   }
   // itens de NÍVEL: marca o nível escolhido. 'normal'/'completado' = ok (conforme);
   // 'baixo'/'reposicao' = atenção (nao_conforme) → entra na contagem e pode virar OS.
@@ -134,12 +139,12 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const faltam = respArr.filter(r => r.status===null).length
   const naoConf = respArr.filter(r => r.status==='nao_conforme')
   // procedimento obrigatório só para NC de itens normais (não-nível)
-  const procFaltando = naoConf.filter(r => !isNivel(r.tipo) && !r.procedimento.trim()).length
+  const procFaltando = naoConf.filter(r => !isNivel(r.tipo) && (!r.procedimento.trim() || r.resolvido==null)).length
 
   async function salvar() {
     if (!selMaq) return
     if (itens.length && faltam>0) { toast.error(`Faltam ${faltam} itens para responder`); return }
-    if (procFaltando>0) { toast.error('Descreva o procedimento dos itens não conformes'); return }
+    if (procFaltando>0) { toast.error('Descreva a não conformidade e marque se foi resolvida'); return }
     setSaving(true)
     try {
       const { data: pre, error: e1 } = await supabase.from('checklist_preenchimentos').insert({
@@ -206,37 +211,50 @@ export default function ChecklistFillPage({ profile, can }: Props) {
         if (isNivel(r.tipo)) return r.reposto===false   // baixo/reposição sem reposição = problema
         return true
       })
-      const problemas: { titulo:string; desc:string; prioridade:string }[] = [
+      const problemas: { titulo:string; desc:string; prioridade:string; resolvido:boolean }[] = [
         ...naoConformes.map(r => ({
           titulo: `Checklist: ${r.item_descricao}`,
-          desc: `Não conformidade no checklist de ${selMaq.name} (operador ${profile?.display_name||profile?.email}).\n${isNivel(r.tipo)?'Nível baixo não reposto.':'Procedimento informado: '+(r.procedimento?.trim()||'—')}`,
+          desc: `Não conformidade no checklist de ${selMaq.name} (operador ${profile?.display_name||profile?.email}).\n${isNivel(r.tipo)?'Nível baixo não reposto.':'Descrição: '+(r.procedimento?.trim()||'—')}`,
           prioridade: 'medium',
+          // item normal: resolvido conforme o operador marcou; nível não reposto = não resolvido
+          resolvido: isNivel(r.tipo) ? false : (r.resolvido===true),
         })),
         ...ocorr.filter(o=>o.descricao.trim()).map(o => ({
           titulo: `Ocorrência: ${o.descricao.trim().slice(0,60)}`,
           desc: `Mau funcionamento relatado em ${selMaq.name} (operador ${profile?.display_name||profile?.email}).\n${o.descricao.trim()}${o.avisado_quem.trim()?`\nAvisado: ${o.avisado_quem.trim()}`:''}`,
           prioridade: o.gravidade==='alta' ? 'high' : o.gravidade==='baixa' ? 'low' : 'medium',
+          resolvido: false,
         })),
       ]
       let nOS = 0
+      let nFech = 0
       if (problemas.length) {
         try {
           const { data: ct } = await supabase.from('os_counter').select('val').single()
           let counter = (ct?.val || 1)
           for (const p of problemas) {
-            const { error: eos } = await supabase.from('work_orders').insert({
+            const base:any = {
               company_id: profile?.company_id,
               number: `OS-${String(counter).padStart(4,'0')}`,
               title: p.titulo,
               description: p.desc,
               machine_id: selMaq.id,
               machine_name: selMaq.name,
-              status: 'open',
               priority: p.prioridade,
               type: 'Corretiva',
               open_date: hoje(),
               created_by: profile?.display_name || profile?.email,
-            })
+            }
+            if (p.resolvido) {
+              // já resolvido pelo operador → OS criada e fechada (histórico)
+              base.status = 'done'
+              base.close_date = hoje()
+              base.solution = 'Resolvido pelo operador no momento do checklist.'
+              nFech++
+            } else {
+              base.status = 'open'   // não resolvido → manutenção verifica
+            }
+            const { error: eos } = await supabase.from('work_orders').insert(base)
             if (eos) { console.warn('OS auto:', eos.message); break }
             counter++; nOS++
           }
@@ -244,7 +262,15 @@ export default function ChecklistFillPage({ profile, can }: Props) {
         } catch (eos:any) { console.warn('Erro ao gerar OS automática:', eos?.message) }
       }
 
-      toast.success(nOS>0 ? `Checklist salvo! ${nOS} OS aberta(s) para manutenção 🔧` : 'Checklist salvo!')
+      const nAbertas = nOS - nFech
+      let msg = 'Checklist salvo!'
+      if (nOS>0) {
+        const partes:string[] = []
+        if (nAbertas>0) partes.push(`${nAbertas} OS aberta(s) p/ manutenção`)
+        if (nFech>0) partes.push(`${nFech} OS resolvida(s) registrada(s)`)
+        msg = `Checklist salvo! ${partes.join(' · ')} 🔧`
+      }
+      toast.success(msg)
       setSelMaq(null)
       load()
     } catch (e:any) {
@@ -375,11 +401,24 @@ export default function ChecklistFillPage({ profile, can }: Props) {
                       )}
                     </div>
 
-                    {/* item normal não conforme → procedimento */}
+                    {/* item normal não conforme → descrição + resolvido/não resolvido */}
                     {!isNivel(tipo) && r?.status==='nao_conforme' && (
-                      <input value={r.procedimento} onChange={e=>setProc(it.id,e.target.value)}
-                        placeholder="Qual procedimento foi feito para ficar conforme?"
-                        style={{marginTop:'10px',width:'100%',padding:'9px 12px',borderRadius:'8px',border:'1px solid #ef4444',background:'var(--bg)',color:'var(--t1)',fontSize:'13px'}} />
+                      <div style={{marginTop:'10px'}}>
+                        <textarea value={r.procedimento} onChange={e=>setProc(it.id,e.target.value)}
+                          placeholder="Descreva a não conformidade" rows={2}
+                          style={{width:'100%',padding:'9px 12px',borderRadius:'8px',border:'1px solid #ef4444',background:'var(--bg)',color:'var(--t1)',fontSize:'13px',resize:'vertical'}} />
+                        <div style={{display:'flex',gap:'8px',marginTop:'8px',alignItems:'center',flexWrap:'wrap'}}>
+                          <span style={{fontSize:'12px',color:'var(--t3)'}}>Situação:</span>
+                          <button onClick={()=>setResolvido(it.id,true)}
+                            style={{padding:'6px 12px',borderRadius:'8px',border:'1px solid',cursor:'pointer',fontSize:'12px',fontWeight:700,
+                              borderColor:r.resolvido===true?'#16a34a':'var(--bd)',background:r.resolvido===true?'#16a34a':'transparent',color:r.resolvido===true?'#fff':'var(--t3)'}}>✅ Resolvido</button>
+                          <button onClick={()=>setResolvido(it.id,false)}
+                            style={{padding:'6px 12px',borderRadius:'8px',border:'1px solid',cursor:'pointer',fontSize:'12px',fontWeight:700,
+                              borderColor:r.resolvido===false?'#ef4444':'var(--bd)',background:r.resolvido===false?'#ef4444':'transparent',color:r.resolvido===false?'#fff':'var(--t3)'}}>🔧 Não resolvido</button>
+                        </div>
+                        {r.resolvido===false && <div style={{fontSize:'11px',color:'#ef4444',marginTop:'4px'}}>Vai abrir OS para a manutenção.</div>}
+                        {r.resolvido===true && <div style={{fontSize:'11px',color:'#16a34a',marginTop:'4px'}}>Registra OS já concluída (histórico).</div>}
+                      </div>
                     )}
 
                     {/* nível Baixo/Reposição → reposto? + litros */}
