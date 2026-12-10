@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Empty } from '@/components/ui'
+import { Empty, Modal, Btn } from '@/components/ui'
 import toast from 'react-hot-toast'
 import type { UserProfile } from '@/types'
 
@@ -10,6 +10,14 @@ interface Props { profile: UserProfile|null; can:(p:string)=>boolean }
 interface Preench {
   id: string; machine_nome: string; operador_nome: string; data: string; turno: string|null; created_at: string;
   n_conf?: number; n_nao?: number; n_total?: number;
+  aval_status?: string|null; aval_mensagem?: string|null; aval_por_nome?: string|null; aval_em?: string|null;
+}
+interface RespDet { item_descricao: string; status: string; procedimento: string|null }
+
+const AVAL: Record<string,{cor:string;lbl:string}> = {
+  aprovado:  { cor:'#16a34a', lbl:'Aprovado' },
+  ressalvas: { cor:'#f59e0b', lbl:'Com ressalvas' },
+  reprovado: { cor:'#ef4444', lbl:'Reprovado' },
 }
 interface Ocorr {
   id: string; machine_nome: string; operador_nome: string; descricao: string; avisado_quem: string|null; gravidade: string; data: string; resolvido: boolean;
@@ -41,6 +49,12 @@ export default function ChecklistDashPage({ profile, can }: Props) {
   const [preench, setPreench] = useState<Preench[]>([])
   const [ocorr, setOcorr]     = useState<Ocorr[]>([])
   const [loading, setLoading] = useState(true)
+  // avaliação do supervisor
+  const [modalAval, setModalAval] = useState<Preench|null>(null)
+  const [detResp, setDetResp]     = useState<RespDet[]>([])
+  const [avStatus, setAvStatus]   = useState('aprovado')
+  const [avMsg, setAvMsg]         = useState('')
+  const [savingAval, setSavingAval] = useState(false)
 
   useEffect(() => { load() }, [periodo])
 
@@ -55,7 +69,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
     const [de, ate] = range()
     const { data: pre } = await supabase
       .from('checklist_preenchimentos')
-      .select('id,machine_nome,operador_nome,data,turno,created_at')
+      .select('id,machine_nome,operador_nome,data,turno,created_at,aval_status,aval_mensagem,aval_por_nome,aval_em')
       .gte('data', de).lte('data', ate)
       .order('created_at', { ascending:false })
     const lista = (pre || []) as Preench[]
@@ -93,6 +107,40 @@ export default function ChecklistDashPage({ profile, can }: Props) {
     const { error } = await supabase.from('checklist_ocorrencias').update({ resolvido: !atual }).eq('id', id)
     if (error) { toast.error('Erro: '+error.message); return }
     setOcorr(ocorr.map(o=> o.id===id ? { ...o, resolvido: !atual } : o))
+  }
+
+  async function abrirAval(p: Preench) {
+    setModalAval(p)
+    setAvStatus(p.aval_status || 'aprovado')
+    setAvMsg(p.aval_mensagem || '')
+    const { data } = await supabase
+      .from('checklist_respostas')
+      .select('item_descricao,status,procedimento')
+      .eq('preenchimento_id', p.id)
+    setDetResp((data || []) as RespDet[])
+  }
+
+  async function salvarAval() {
+    if (!modalAval) return
+    setSavingAval(true)
+    try {
+      const patch = {
+        aval_status: avStatus,
+        aval_mensagem: avMsg.trim() || null,
+        aval_por_id: profile?.id,
+        aval_por_nome: profile?.display_name || profile?.email,
+        aval_em: new Date().toISOString(),
+      }
+      const { error } = await supabase.from('checklist_preenchimentos').update(patch).eq('id', modalAval.id)
+      if (error) throw error
+      setPreench(preench.map(x=> x.id===modalAval.id ? { ...x, ...patch } : x))
+      toast.success('Avaliação salva')
+      setModalAval(null)
+    } catch (e:any) {
+      toast.error('Erro: ' + (e.message||e))
+    } finally {
+      setSavingAval(false)
+    }
   }
 
   const totalPreench = preench.length
@@ -159,20 +207,93 @@ export default function ChecklistDashPage({ profile, can }: Props) {
         <Empty icon="📋" text="Nenhum checklist no período." />
       ) : (
         <div style={{background:'var(--bg2)',border:'1px solid var(--bd)',borderRadius:'12px',overflow:'hidden'}}>
-          <div style={{display:'grid',gridTemplateColumns:'1.4fr 1.4fr .8fr .8fr .8fr',gap:'8px',padding:'10px 14px',borderBottom:'1px solid var(--bd)',fontSize:'11px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase'}}>
-            <span>Máquina</span><span>Operador</span><span>Data/Hora</span><span style={{textAlign:'center'}}>Conf.</span><span style={{textAlign:'center'}}>Não conf.</span>
+          <div style={{display:'grid',gridTemplateColumns:'1.3fr 1.2fr .8fr .5fr .5fr 1fr',gap:'8px',padding:'10px 14px',borderBottom:'1px solid var(--bd)',fontSize:'11px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase'}}>
+            <span>Máquina</span><span>Operador</span><span>Data/Hora</span><span style={{textAlign:'center'}}>Conf.</span><span style={{textAlign:'center'}}>N.C.</span><span style={{textAlign:'center'}}>Avaliação</span>
           </div>
-          {preench.map(p=>(
-            <div key={p.id} style={{display:'grid',gridTemplateColumns:'1.4fr 1.4fr .8fr .8fr .8fr',gap:'8px',padding:'10px 14px',borderBottom:'1px solid var(--bd)',fontSize:'13px',alignItems:'center'}}>
+          {preench.map(p=>{
+            const av = p.aval_status ? AVAL[p.aval_status] : null
+            return (
+            <div key={p.id} style={{display:'grid',gridTemplateColumns:'1.3fr 1.2fr .8fr .5fr .5fr 1fr',gap:'8px',padding:'10px 14px',borderBottom:'1px solid var(--bd)',fontSize:'13px',alignItems:'center'}}>
               <span style={{fontWeight:600,color:'var(--t1)'}}>{p.machine_nome}{p.turno?` · ${p.turno}`:''}</span>
               <span style={{color:'var(--t2,var(--t1))'}}>{p.operador_nome}</span>
               <span style={{fontSize:'12px',color:'var(--t3)'}}>{fmtData(p.data)} {fmtHora(p.created_at)}</span>
               <span style={{textAlign:'center',color:'#10b981',fontWeight:700}}>{p.n_conf||0}</span>
               <span style={{textAlign:'center',color:(p.n_nao||0)>0?'#ef4444':'var(--t3)',fontWeight:700}}>{p.n_nao||0}</span>
+              <div style={{textAlign:'center'}}>
+                {av ? (
+                  <button onClick={()=>abrirAval(p)} title={p.aval_mensagem||''}
+                    style={{border:`1px solid ${av.cor}`,background:'transparent',color:av.cor,borderRadius:'8px',padding:'4px 8px',cursor:'pointer',fontSize:'11px',fontWeight:700}}>
+                    {av.lbl}
+                  </button>
+                ) : (
+                  <button onClick={()=>abrirAval(p)}
+                    style={{border:'1px solid var(--ac)',background:'transparent',color:'var(--ac)',borderRadius:'8px',padding:'4px 10px',cursor:'pointer',fontSize:'11px',fontWeight:600}}>
+                    Avaliar
+                  </button>
+                )}
+              </div>
             </div>
-          ))}
+          )})}
         </div>
       )}
+
+      {/* Modal de avaliação do supervisor */}
+      <Modal open={!!modalAval} onClose={()=>setModalAval(null)}
+        title={modalAval ? `Avaliar checklist — ${modalAval.machine_nome}` : ''}
+        footer={
+          <div style={{display:'flex',justifyContent:'flex-end',gap:'10px'}}>
+            <Btn onClick={()=>setModalAval(null)}>Cancelar</Btn>
+            <Btn variant="primary" onClick={salvarAval} disabled={savingAval}>{savingAval?'Salvando…':'💾 Salvar avaliação'}</Btn>
+          </div>
+        }>
+        {modalAval && (
+          <div>
+            <div style={{fontSize:'12px',color:'var(--t3)',marginBottom:'12px'}}>
+              Operador: <b style={{color:'var(--t1)'}}>{modalAval.operador_nome}</b> · {fmtData(modalAval.data)} {fmtHora(modalAval.created_at)}
+            </div>
+
+            {/* Respostas do operador */}
+            <div style={{maxHeight:'34vh',overflowY:'auto',marginBottom:'16px',display:'flex',flexDirection:'column',gap:'6px'}}>
+              {detResp.length===0 ? (
+                <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem itens respondidos.</div>
+              ) : detResp.map((r,i)=>(
+                <div key={i} style={{padding:'8px 10px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg)'}}>
+                  <div style={{display:'flex',justifyContent:'space-between',gap:'8px'}}>
+                    <span style={{fontSize:'13px',color:'var(--t1)'}}>{r.item_descricao}</span>
+                    <span style={{fontSize:'12px',fontWeight:700,whiteSpace:'nowrap',color: r.status==='conforme'?'#16a34a':'#ef4444'}}>
+                      {r.status==='conforme'?'✅':'❌'}
+                    </span>
+                  </div>
+                  {r.status!=='conforme' && r.procedimento && (
+                    <div style={{fontSize:'12px',color:'var(--t3)',marginTop:'3px'}}>↳ {r.procedimento}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Avaliação do supervisor */}
+            <div style={{fontWeight:700,fontSize:'13px',color:'var(--t1)',marginBottom:'8px'}}>Sua avaliação</div>
+            <div style={{display:'flex',gap:'8px',marginBottom:'12px',flexWrap:'wrap'}}>
+              {Object.entries(AVAL).map(([k,v])=>(
+                <button key={k} onClick={()=>setAvStatus(k)}
+                  style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                    borderColor: avStatus===k?v.cor:'var(--bd)',
+                    background: avStatus===k?v.cor:'transparent',
+                    color: avStatus===k?'#fff':'var(--t3)'}}>{v.lbl}</button>
+              ))}
+            </div>
+            <textarea value={avMsg} onChange={e=>setAvMsg(e.target.value)} rows={3}
+              placeholder="Mensagem / orientação ao operador (opcional)"
+              style={{width:'100%',padding:'10px 12px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'13px',resize:'vertical'}} />
+
+            {modalAval.aval_em && (
+              <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'8px'}}>
+                Última avaliação por {modalAval.aval_por_nome} em {fmtData((modalAval.aval_em||'').slice(0,10))}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }
