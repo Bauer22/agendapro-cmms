@@ -38,6 +38,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
   const [jaFeito, setJaFeito]   = useState<{id:string;hora:string}[]>([])
+  const [editandoId, setEditandoId] = useState<string|null>(null)   // preenchimento reaberto p/ corrigir
   const [avalRecentes, setAvalRecentes] = useState<{status:string;mensagem:string|null;por:string|null;data:string}[]>([])
 
   const isGestor = can('users') || profile?.role==='superadmin' || profile?.role==='admin' || profile?.role==='supervisor'
@@ -75,6 +76,27 @@ export default function ChecklistFillPage({ profile, can }: Props) {
     setItens(lista)
     const r: Record<string,Resp> = {}
     lista.forEach(it => { r[it.id] = { item_id: it.id, item_descricao: it.item, status: null, procedimento: '', tipo: it.tipo_resposta||'conforme', nivel:'', litros:'', reposto:null } })
+
+    // Há checklist REABERTO hoje p/ corrigir? Carrega as respostas dele.
+    setEditandoId(null)
+    const { data: reab } = await supabase
+      .from('checklist_preenchimentos')
+      .select('id, turno, obs')
+      .eq('machine_id', m.id).eq('data', hoje()).eq('reaberto', true)
+      .order('created_at', { ascending:false }).limit(1).maybeSingle()
+    if (reab) {
+      setEditandoId(reab.id)
+      setTurno(reab.turno || ''); setObs(reab.obs || '')
+      const { data: resps } = await supabase
+        .from('checklist_respostas')
+        .select('item_id,status,procedimento,nivel,litros,reposto')
+        .eq('preenchimento_id', reab.id)
+      ;(resps||[]).forEach((rr:any)=>{
+        if (r[rr.item_id]) r[rr.item_id] = { ...r[rr.item_id],
+          status: rr.status, procedimento: rr.procedimento||'',
+          nivel: rr.nivel||'', litros: rr.litros!=null?String(rr.litros):'', reposto: rr.reposto }
+      })
+    }
     setResp(r)
     // preenchimentos de hoje (p/ bloquear 2º checklist se não for carregadeira)
     const { data: feitos } = await supabase
@@ -147,18 +169,30 @@ export default function ChecklistFillPage({ profile, can }: Props) {
     if (procFaltando>0) { toast.error('Descreva a não conformidade e marque se foi resolvida'); return }
     setSaving(true)
     try {
-      const { data: pre, error: e1 } = await supabase.from('checklist_preenchimentos').insert({
-        company_id: profile?.company_id,
-        machine_id: selMaq.id,
-        machine_nome: selMaq.name,
-        operador_id: profile?.id,
-        operador_nome: profile?.display_name || profile?.email,
-        data: hoje(),
-        turno: turno || null,
-        obs: obs || null,
-      }).select('id').single()
-      if (e1) throw e1
-      const preId = pre!.id
+      let preId: string
+      if (editandoId) {
+        // CORREÇÃO de checklist reaberto: atualiza o existente e limpa o flag
+        const { error: eu } = await supabase.from('checklist_preenchimentos')
+          .update({ turno: turno||null, obs: obs||null, reaberto: false })
+          .eq('id', editandoId)
+        if (eu) throw eu
+        preId = editandoId
+        // remove respostas antigas para regravar
+        await supabase.from('checklist_respostas').delete().eq('preenchimento_id', preId)
+      } else {
+        const { data: pre, error: e1 } = await supabase.from('checklist_preenchimentos').insert({
+          company_id: profile?.company_id,
+          machine_id: selMaq.id,
+          machine_nome: selMaq.name,
+          operador_id: profile?.id,
+          operador_nome: profile?.display_name || profile?.email,
+          data: hoje(),
+          turno: turno || null,
+          obs: obs || null,
+        }).select('id').single()
+        if (e1) throw e1
+        preId = pre!.id
+      }
 
       if (respArr.length) {
         const rows = respArr.map(r => {
@@ -185,6 +219,15 @@ export default function ChecklistFillPage({ profile, can }: Props) {
         })
         const { error: e2 } = await supabase.from('checklist_respostas').insert(rows)
         if (e2) throw e2
+      }
+
+      // Correção de checklist reaberto: não duplica ocorrências nem OS.
+      if (editandoId) {
+        toast.success('Correção salva!')
+        setSelMaq(null); setEditandoId(null)
+        load()
+        setSaving(false)
+        return
       }
 
       const ocValidas = ocorr.filter(o => o.descricao.trim())
@@ -311,6 +354,13 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   return (
     <div style={{maxWidth:'640px',margin:'0 auto'}}>
       <button onClick={()=>setSelMaq(null)} style={{border:'none',background:'none',color:'var(--ac)',cursor:'pointer',fontSize:'13px',marginBottom:'10px'}}>← Voltar</button>
+
+      {editandoId && (
+        <div style={{padding:'10px 12px',borderRadius:'10px',marginBottom:'12px',fontSize:'13px',fontWeight:600,
+          background:'rgba(245,158,11,.12)',color:'#f59e0b',border:'1px solid #f59e0b'}}>
+          ↩ Este checklist foi reaberto pelo supervisor para correção. Ajuste as respostas e salve.
+        </div>
+      )}
 
       <div style={{fontWeight:800,fontSize:'18px',color:'var(--t1)'}}>{selMaq.name}</div>
       <div style={{fontSize:'12px',color:'var(--t3)',marginBottom:'12px'}}>{selMaq.sector||''} · {hoje().split('-').reverse().join('/')}</div>
