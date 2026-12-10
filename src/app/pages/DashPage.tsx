@@ -15,9 +15,9 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   // Financeiro (faturamento, despesas, resultado, centro de custo): só admin/superadmin.
   // Produção/operação (madeira, produzido, vendas, OEE): gerente + admin + superadmin.
   // Operador: só manutenção/mecânica (OS, checklists, alertas, paradas).
-  const role = profile?.role || ''
+  const role = String(profile?.role || '')
   const verFinanceiro = role==='admin' || role==='superadmin'
-  const verProducao   = verFinanceiro || role==='supervisor' || role==='gerente'
+  const verProducao   = verFinanceiro || role==='supervisor' || role==='gerente' || role==='producao'
 
   const [data, setData]     = useState<any>({})
   const [chkDia, setChkDia] = useState<any[]>([])
