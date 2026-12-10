@@ -17,9 +17,11 @@ interface ItemCheck {
 }
 
 const TIPOS_RESP = [
-  { v:'conforme', label:'Conforme / Não Conforme' },
-  { v:'simnao',   label:'Sim / Não' },
-  { v:'oknok',    label:'OK / Não OK' },
+  { v:'conforme',   label:'Conforme / Não Conforme' },
+  { v:'simnao',     label:'Sim / Não' },
+  { v:'oknok',      label:'OK / Não OK' },
+  { v:'nivel',      label:'Nível (Baixo/Normal/Reposição + litros)' },
+  { v:'nivel_agua', label:'Nível água (Baixo/Normal/Completado)' },
 ]
 
 export default function ChecklistConfigPage({ profile, can }: Props) {
