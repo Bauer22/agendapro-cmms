@@ -168,11 +168,13 @@ export default function App() {
         }
         setProfile({ ...data, display_name: name, email: data.email || email })
         if (data.company_id) loadCompanyModules(data.company_id)
+        // Landing: operador de checklist abre direto na aba Checklist (não vê Início)
+        if (data.role === 'op_checklist') setPage('chk_fill')
       } else {
         const name = email.split('@')[0].replace(/[._]/g,' ').replace(/\w/g,(c:string)=>c.toUpperCase())
-        const p: any = { id: uid, email, role: 'admin', display_name: name }
-        await supabase.from('profiles').upsert(p)
-        setProfile(p)
+        // SEGURANÇA: nunca auto-criar perfil como admin. Sem profile = acesso mínimo.
+        // O perfil deve ser criado pelo gestor na tela de Usuários (com empresa e cargo).
+        setProfile({ id: uid, email, role: 'viewer', display_name: name } as any)
       }
     } catch(e) { console.error(e) }
     finally { setTimeout(() => { setLoading(false); setSplashDone(true) }, 300) }
@@ -308,6 +310,8 @@ export default function App() {
     // id usado para PERMISSÃO: sub-abas virtuais (ex: cad_clientes) herdam de 'cadastros'
     const pid = n.perm || n.id
     if (profile?.role === 'superadmin') return true
+    // ── Perfil OPERADOR CHECKLIST: vê SOMENTE a aba Checklist (nem Início) ──
+    if (profile?.role === 'op_checklist') return pid === 'checklist'
     if (pid === 'superadmin' || pid === 'config') return false  // só superadmin (tratado acima)
     // Enforcement por empresa: se a empresa tem módulos configurados,
     // o módulo precisa estar liberado (superadmin ignora essa regra).
