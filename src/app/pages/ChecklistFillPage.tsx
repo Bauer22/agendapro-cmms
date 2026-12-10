@@ -21,7 +21,8 @@ const AVAL_LBL: Record<string,{cor:string;lbl:string;icon:string}> = {
   ressalvas: { cor:'#f59e0b', lbl:'Com ressalvas', icon:'⚠️' },
   reprovado: { cor:'#ef4444', lbl:'Reprovado',     icon:'❌' },
 }
-interface Resp { item_id: string; item_descricao: string; status: 'conforme'|'nao_conforme'|null; procedimento: string }
+interface Resp { item_id: string; item_descricao: string; status: 'conforme'|'nao_conforme'|null; procedimento: string;
+  tipo?: string; nivel?: string; litros?: string; reposto?: boolean|null }
 interface Ocorrencia { descricao: string; avisado_quem: string; gravidade: string }
 
 const hoje = () => new Date().toISOString().slice(0,10)
@@ -73,7 +74,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
     const lista = (its || []) as Item[]
     setItens(lista)
     const r: Record<string,Resp> = {}
-    lista.forEach(it => { r[it.id] = { item_id: it.id, item_descricao: it.item, status: null, procedimento: '' } })
+    lista.forEach(it => { r[it.id] = { item_id: it.id, item_descricao: it.item, status: null, procedimento: '', tipo: it.tipo_resposta||'conforme', nivel:'', litros:'', reposto:null } })
     setResp(r)
     // preenchimentos de hoje (p/ bloquear 2º checklist se não for carregadeira)
     const { data: feitos } = await supabase
@@ -104,6 +105,23 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   function setProc(itemId: string, v: string) {
     setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], procedimento: v } }))
   }
+  // itens de NÍVEL: marca o nível escolhido. 'normal'/'completado' = ok (conforme);
+  // 'baixo'/'reposicao' = atenção (nao_conforme) → entra na contagem e pode virar OS.
+  function setNivel(itemId: string, nivel: string) {
+    setResp(prev => {
+      const okNivel = nivel==='normal' || nivel==='completado'
+      return { ...prev, [itemId]: { ...prev[itemId], nivel, status: okNivel ? 'conforme' : 'nao_conforme',
+        litros: nivel==='baixo'||nivel==='reposicao' ? prev[itemId].litros : '',
+        reposto: nivel==='baixo'||nivel==='reposicao' ? prev[itemId].reposto : null } }
+    })
+  }
+  function setLitros(itemId: string, v: string) {
+    setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], litros: v, reposto: true } }))
+  }
+  function setReposto(itemId: string, v: boolean) {
+    setResp(prev => ({ ...prev, [itemId]: { ...prev[itemId], reposto: v, litros: v ? prev[itemId].litros : '' } }))
+  }
+  const isNivel = (t?:string) => t==='nivel' || t==='nivel_agua'
 
   function addOcorr() { setOcorr([...ocorr, { descricao:'', avisado_quem:'', gravidade:'media' }]) }
   function setOc(i: number, campo: keyof Ocorrencia, v: string) {
@@ -115,7 +133,8 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const respArr = Object.values(resp)
   const faltam = respArr.filter(r => r.status===null).length
   const naoConf = respArr.filter(r => r.status==='nao_conforme')
-  const procFaltando = naoConf.filter(r => !r.procedimento.trim()).length
+  // procedimento obrigatório só para NC de itens normais (não-nível)
+  const procFaltando = naoConf.filter(r => !isNivel(r.tipo) && !r.procedimento.trim()).length
 
   async function salvar() {
     if (!selMaq) return
@@ -137,13 +156,28 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       const preId = pre!.id
 
       if (respArr.length) {
-        const rows = respArr.map(r => ({
-          preenchimento_id: preId,
-          item_id: r.item_id,
-          item_descricao: r.item_descricao,
-          status: r.status,
-          procedimento: r.status==='nao_conforme' ? r.procedimento.trim() : null,
-        }))
+        const rows = respArr.map(r => {
+          const niv = isNivel(r.tipo)
+          // procedimento legível para itens de nível (p/ aparecer no painel)
+          let proc: string|null = null
+          if (niv) {
+            if (r.nivel==='baixo'||r.nivel==='reposicao') {
+              proc = r.reposto===true ? `${r.nivel==='baixo'?'Baixo':'Reposição'} — reposto ${r.litros||'?'} L`
+                   : r.reposto===false ? `${r.nivel==='baixo'?'Baixo':'Reposição'} — NÃO reposto`
+                   : (r.nivel==='baixo'?'Baixo':'Reposição')
+            } else proc = r.nivel==='completado' ? 'Completado' : 'Normal'
+          } else if (r.status==='nao_conforme') proc = r.procedimento.trim()
+          return {
+            preenchimento_id: preId,
+            item_id: r.item_id,
+            item_descricao: r.item_descricao,
+            status: r.status,
+            procedimento: proc,
+            nivel: niv ? (r.nivel||null) : null,
+            litros: niv && r.litros ? parseFloat(String(r.litros).replace(',','.'))||null : null,
+            reposto: niv ? (r.reposto ?? null) : null,
+          }
+        })
         const { error: e2 } = await supabase.from('checklist_respostas').insert(rows)
         if (e2) throw e2
       }
@@ -166,11 +200,16 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       }
 
       // ── Gera OS automática para manutenção a cada NÃO CONFORMIDADE + ocorrências ──
-      const naoConformes = respArr.filter(r => r.status==='nao_conforme')
+      // NC gera OS: itens normais sempre; itens de nível só quando NÃO foi reposto.
+      const naoConformes = respArr.filter(r => {
+        if (r.status!=='nao_conforme') return false
+        if (isNivel(r.tipo)) return r.reposto===false   // baixo/reposição sem reposição = problema
+        return true
+      })
       const problemas: { titulo:string; desc:string; prioridade:string }[] = [
         ...naoConformes.map(r => ({
           titulo: `Checklist: ${r.item_descricao}`,
-          desc: `Não conformidade no checklist de ${selMaq.name} (operador ${profile?.display_name||profile?.email}).\nProcedimento informado: ${r.procedimento?.trim() || '—'}`,
+          desc: `Não conformidade no checklist de ${selMaq.name} (operador ${profile?.display_name||profile?.email}).\n${isNivel(r.tipo)?'Nível baixo não reposto.':'Procedimento informado: '+(r.procedimento?.trim()||'—')}`,
           prioridade: 'medium',
         })),
         ...ocorr.filter(o=>o.descricao.trim()).map(o => ({
@@ -300,28 +339,66 @@ export default function ChecklistFillPage({ profile, can }: Props) {
             <div style={{display:'flex',flexDirection:'column',gap:'10px'}}>
               {itens.map(it=>{
                 const r = resp[it.id]
-                const rot = ROTULOS[it.tipo_resposta||'conforme'] || ROTULOS.conforme
+                const tipo = it.tipo_resposta || 'conforme'
+                const rot = ROTULOS[tipo] || ROTULOS.conforme
+                // opções de nível conforme o tipo
+                const opcoesNivel = tipo==='nivel_agua'
+                  ? [['baixo','Baixo','#ef4444'],['normal','Normal','#16a34a'],['completado','Completado','#38bdf8']]
+                  : [['baixo','Baixo','#ef4444'],['normal','Normal','#16a34a'],['reposicao','Reposição','#f59e0b']]
                 return (
                   <div key={it.id} style={{padding:'12px',borderRadius:'12px',border:'1px solid var(--bd)',background:'var(--bg2)'}}>
                     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',flexWrap:'wrap'}}>
                       <span style={{fontWeight:600,fontSize:'14px',color:'var(--t1)',flex:1}}>{it.item}</span>
-                      <div style={{display:'flex',gap:'6px'}}>
-                        <button onClick={()=>marcar(it.id,'conforme')}
-                          style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
-                            borderColor: r?.status==='conforme'?'#16a34a':'var(--bd)',
-                            background: r?.status==='conforme'?'#16a34a':'transparent',
-                            color: r?.status==='conforme'?'#fff':'var(--t3)'}}>{rot.ok}</button>
-                        <button onClick={()=>marcar(it.id,'nao_conforme')}
-                          style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
-                            borderColor: r?.status==='nao_conforme'?'#ef4444':'var(--bd)',
-                            background: r?.status==='nao_conforme'?'#ef4444':'transparent',
-                            color: r?.status==='nao_conforme'?'#fff':'var(--t3)'}}>{rot.nok}</button>
-                      </div>
+                      {!isNivel(tipo) ? (
+                        <div style={{display:'flex',gap:'6px'}}>
+                          <button onClick={()=>marcar(it.id,'conforme')}
+                            style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                              borderColor: r?.status==='conforme'?'#16a34a':'var(--bd)',
+                              background: r?.status==='conforme'?'#16a34a':'transparent',
+                              color: r?.status==='conforme'?'#fff':'var(--t3)'}}>{rot.ok}</button>
+                          <button onClick={()=>marcar(it.id,'nao_conforme')}
+                            style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                              borderColor: r?.status==='nao_conforme'?'#ef4444':'var(--bd)',
+                              background: r?.status==='nao_conforme'?'#ef4444':'transparent',
+                              color: r?.status==='nao_conforme'?'#fff':'var(--t3)'}}>{rot.nok}</button>
+                        </div>
+                      ) : (
+                        <div style={{display:'flex',gap:'6px',flexWrap:'wrap'}}>
+                          {opcoesNivel.map(([val,lbl,cor])=>(
+                            <button key={val} onClick={()=>setNivel(it.id,val)}
+                              style={{padding:'7px 12px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                                borderColor: r?.nivel===val?cor:'var(--bd)',
+                                background: r?.nivel===val?cor:'transparent',
+                                color: r?.nivel===val?'#fff':'var(--t3)'}}>{lbl}</button>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    {r?.status==='nao_conforme' && (
+
+                    {/* item normal não conforme → procedimento */}
+                    {!isNivel(tipo) && r?.status==='nao_conforme' && (
                       <input value={r.procedimento} onChange={e=>setProc(it.id,e.target.value)}
                         placeholder="Qual procedimento foi feito para ficar conforme?"
                         style={{marginTop:'10px',width:'100%',padding:'9px 12px',borderRadius:'8px',border:'1px solid #ef4444',background:'var(--bg)',color:'var(--t1)',fontSize:'13px'}} />
+                    )}
+
+                    {/* nível Baixo/Reposição → reposto? + litros */}
+                    {isNivel(tipo) && (r?.nivel==='baixo' || r?.nivel==='reposicao') && (
+                      <div style={{marginTop:'10px',display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'}}>
+                        <button onClick={()=>setReposto(it.id,true)}
+                          style={{padding:'6px 12px',borderRadius:'8px',border:'1px solid',cursor:'pointer',fontSize:'12px',fontWeight:700,
+                            borderColor:r?.reposto===true?'#16a34a':'var(--bd)',background:r?.reposto===true?'#16a34a':'transparent',color:r?.reposto===true?'#fff':'var(--t3)'}}>Repus</button>
+                        <button onClick={()=>setReposto(it.id,false)}
+                          style={{padding:'6px 12px',borderRadius:'8px',border:'1px solid',cursor:'pointer',fontSize:'12px',fontWeight:700,
+                            borderColor:r?.reposto===false?'#ef4444':'var(--bd)',background:r?.reposto===false?'#ef4444':'transparent',color:r?.reposto===false?'#fff':'var(--t3)'}}>Não repus</button>
+                        {r?.reposto===true && (
+                          <div style={{display:'flex',alignItems:'center',gap:'6px'}}>
+                            <input value={r.litros||''} onChange={e=>setLitros(it.id,e.target.value)} inputMode="decimal" placeholder="0"
+                              style={{width:'70px',padding:'6px 8px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'13px',textAlign:'right'}} />
+                            <span style={{fontSize:'12px',color:'var(--t3)'}}>litros repostos</span>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 )
