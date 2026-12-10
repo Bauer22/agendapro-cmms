@@ -7,7 +7,7 @@ import type { Machine, UserProfile } from '@/types'
 
 interface Props { profile: UserProfile|null; can:(p:string)=>boolean }
 
-interface Item { id: string; descricao: string; tipo_resposta?: string }
+interface Item { id: string; item: string; tipo_resposta?: string }
 
 // rótulos dos botões por tipo. status interno é sempre conforme/nao_conforme (positivo/negativo)
 const ROTULOS: Record<string,{ok:string;nok:string}> = {
@@ -59,14 +59,14 @@ export default function ChecklistFillPage({ profile, can }: Props) {
     // itens ativos da máquina
     const { data: its } = await supabase
       .from('checklist_itens')
-      .select('id, descricao, tipo_resposta')
+      .select('id, item, tipo_resposta')
       .eq('machine_id', m.id)
       .eq('ativo', true)
       .order('ordem')
     const lista = (its || []) as Item[]
     setItens(lista)
     const r: Record<string,Resp> = {}
-    lista.forEach(it => { r[it.id] = { item_id: it.id, item_descricao: it.descricao, status: null, procedimento: '' } })
+    lista.forEach(it => { r[it.id] = { item_id: it.id, item_descricao: it.item, status: null, procedimento: '' } })
     setResp(r)
     // preenchimentos de hoje (p/ bloquear 2º checklist se não for carregadeira)
     const { data: feitos } = await supabase
@@ -222,7 +222,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
                 return (
                   <div key={it.id} style={{padding:'12px',borderRadius:'12px',border:'1px solid var(--bd)',background:'var(--bg2)'}}>
                     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',flexWrap:'wrap'}}>
-                      <span style={{fontWeight:600,fontSize:'14px',color:'var(--t1)',flex:1}}>{it.descricao}</span>
+                      <span style={{fontWeight:600,fontSize:'14px',color:'var(--t1)',flex:1}}>{it.item}</span>
                       <div style={{display:'flex',gap:'6px'}}>
                         <button onClick={()=>marcar(it.id,'conforme')}
                           style={{padding:'7px 14px',borderRadius:'10px',border:'1px solid',cursor:'pointer',fontSize:'13px',fontWeight:700,
