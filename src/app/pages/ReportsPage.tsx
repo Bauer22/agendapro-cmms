@@ -549,21 +549,23 @@ export default function ReportsPage({ profile, can }: Props) {
           doc.text(`Fretes do Parceiro (${fretes.length})`, 12, y)
           const totFreteVal = fretes.reduce((s,f)=>s+f.valor,0)
           const totFreteTon = fretes.reduce((s,f)=>s+f.ton,0)
+          const mediaFreteTon = totFreteTon>0 ? totFreteVal/totFreteTon : 0   // R$/t médio (ponderado)
           autoTable(doc, {
             startY: y + 3,
-            head: [['Data','Cliente','Valor Frete','Tonelada']],
+            head: [['Data','Cliente','Valor Frete','Tonelada','R$/t']],
             body: fretes.map(f => [
               f.data ? new Date(f.data+'T00:00:00').toLocaleDateString('pt-BR') : '-',
               f.cliente,
               'R$ ' + f.valor.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),
               f.ton.toFixed(2) + ' t',
+              f.ton>0 ? 'R$ ' + (f.valor/f.ton).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—',
             ]),
-            foot: [['TOTAL','','R$ ' + totFreteVal.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), totFreteTon.toFixed(2)+' t']],
+            foot: [['TOTAL','','R$ ' + totFreteVal.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), totFreteTon.toFixed(2)+' t', 'R$ '+mediaFreteTon.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})]],
             styles: { fontSize:7, cellPadding:2 },
             headStyles: { fillColor:[245,158,11], textColor:[255,255,255] },
             footStyles: { fillColor:[245,158,11], textColor:[255,255,255], fontStyle:'bold' },
             alternateRowStyles: { fillColor:[241,245,249] },
-            columnStyles: { 2:{halign:'right'}, 3:{halign:'right'} },
+            columnStyles: { 2:{halign:'right'}, 3:{halign:'right'}, 4:{halign:'right'} },
           })
           y = (doc as any).lastAutoTable.finalY + 10
         }
