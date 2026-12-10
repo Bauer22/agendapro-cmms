@@ -87,17 +87,17 @@ export default function PainelProducaoDia() {
     const max = Math.max(1, ...dados.map(valorDe))
     const alturaBarras = compacto ? 46 : 150   // px da área das barras
     return (
-      <div style={{display:'flex',alignItems:'flex-end',gap:'4px',height:`${alturaBarras+34}px`,padding:'0 2px'}}>
+      <div style={{display:'flex',alignItems:'flex-end',gap:'4px',height:`${alturaBarras+48}px`,padding:'0 2px'}}>
         {dados.map((d,i)=>{
           const v = valorDe(d)
           const h = v>0 ? Math.max(4, (v/max)*alturaBarras) : 0
           const subTxt = (v>0 && sub) ? sub(d) : ''
           return (
             <div key={i} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%',minWidth:0}}>
-              {/* rótulos no topo */}
-              <div style={{display:'flex',flexDirection:'column',alignItems:'center',lineHeight:1.05,marginBottom:'3px',minHeight:'14px'}}>
-                {v>0 && <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui"}}>{fmt(d)}</span>}
-                {subTxt && <span style={{fontSize:'9px',fontWeight:700,color:'#a78bfa'}}>{subTxt}</span>}
+              {/* rótulos no topo — metragem em cima, renda centralizada logo abaixo */}
+              <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',textAlign:'center',lineHeight:1.15,marginBottom:'4px',height:'32px',width:'100%'}}>
+                {v>0 && <span style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{fmt(d)}</span>}
+                {subTxt && <span style={{fontSize:'8.5px',fontWeight:700,color:'#a78bfa',whiteSpace:'nowrap',marginTop:'1px'}}>{subTxt}</span>}
               </div>
               {/* barra */}
               <div title={fmt(d)} style={{width:'78%',maxWidth:'60px',height:`${h}px`,borderRadius:'5px 5px 0 0',
