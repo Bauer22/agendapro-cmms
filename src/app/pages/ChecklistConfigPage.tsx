@@ -46,7 +46,8 @@ export default function ChecklistConfigPage({ profile, can }: Props) {
       .select('*')
       .eq('machine_id', m.id)
       .order('ordem')
-    setItens((data || []) as ItemCheck[])
+    // a coluna no banco é 'item'; no código usamos 'descricao'
+    setItens((data || []).map((r:any)=>({ ...r, descricao: r.item })) as ItemCheck[])
   }
 
   function addItemLocal() {
@@ -105,7 +106,7 @@ export default function ChecklistConfigPage({ profile, can }: Props) {
           company_id: profile?.company_id,
           machine_id: selMaq.id,
           ordem: i+1,
-          descricao: it.descricao.trim(),
+          item: it.descricao.trim(),
           ativo: it.ativo,
           tipo_resposta: it.tipo_resposta || 'conforme',
         }))
