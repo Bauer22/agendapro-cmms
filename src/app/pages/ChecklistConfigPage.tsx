@@ -74,7 +74,7 @@ export default function ChecklistConfigPage({ profile, can }: Props) {
   async function removerItem(idx: number) {
     const it = itens[idx]
     if (it.id) {
-      const ok = await confirm({ title:'Remover item', message:`Remover "${it.descricao}" do checklist?` })
+      const ok = await confirm(`Remover "${it.descricao}" do checklist?`)
       if (!ok) return
       await supabase.from('checklist_itens').delete().eq('id', it.id)
     }
