@@ -165,7 +165,47 @@ export default function ChecklistFillPage({ profile, can }: Props) {
         if (e3) throw e3
       }
 
-      toast.success('Checklist salvo!')
+      // ── Gera OS automática para manutenção a cada NÃO CONFORMIDADE + ocorrências ──
+      const naoConformes = respArr.filter(r => r.status==='nao_conforme')
+      const problemas: { titulo:string; desc:string; prioridade:string }[] = [
+        ...naoConformes.map(r => ({
+          titulo: `Checklist: ${r.item_descricao}`,
+          desc: `Não conformidade no checklist de ${selMaq.name} (operador ${profile?.display_name||profile?.email}).\nProcedimento informado: ${r.procedimento?.trim() || '—'}`,
+          prioridade: 'medium',
+        })),
+        ...ocorr.filter(o=>o.descricao.trim()).map(o => ({
+          titulo: `Ocorrência: ${o.descricao.trim().slice(0,60)}`,
+          desc: `Mau funcionamento relatado em ${selMaq.name} (operador ${profile?.display_name||profile?.email}).\n${o.descricao.trim()}${o.avisado_quem.trim()?`\nAvisado: ${o.avisado_quem.trim()}`:''}`,
+          prioridade: o.gravidade==='alta' ? 'high' : o.gravidade==='baixa' ? 'low' : 'medium',
+        })),
+      ]
+      let nOS = 0
+      if (problemas.length) {
+        try {
+          const { data: ct } = await supabase.from('os_counter').select('val').single()
+          let counter = (ct?.val || 1)
+          for (const p of problemas) {
+            const { error: eos } = await supabase.from('work_orders').insert({
+              company_id: profile?.company_id,
+              number: `OS-${String(counter).padStart(4,'0')}`,
+              title: p.titulo,
+              description: p.desc,
+              machine_id: selMaq.id,
+              machine_name: selMaq.name,
+              status: 'open',
+              priority: p.prioridade,
+              type: 'Corretiva',
+              open_date: hoje(),
+              created_by: profile?.display_name || profile?.email,
+            })
+            if (eos) { console.warn('OS auto:', eos.message); break }
+            counter++; nOS++
+          }
+          if (nOS>0) await supabase.from('os_counter').upsert({ id:1, val: counter })
+        } catch (eos:any) { console.warn('Erro ao gerar OS automática:', eos?.message) }
+      }
+
+      toast.success(nOS>0 ? `Checklist salvo! ${nOS} OS aberta(s) para manutenção 🔧` : 'Checklist salvo!')
       setSelMaq(null)
       load()
     } catch (e:any) {
