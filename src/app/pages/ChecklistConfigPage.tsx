@@ -13,7 +13,14 @@ interface ItemCheck {
   ordem: number
   descricao: string
   ativo: boolean
+  tipo_resposta: string   // 'conforme' | 'simnao' | 'oknok'
 }
+
+const TIPOS_RESP = [
+  { v:'conforme', label:'Conforme / Não Conforme' },
+  { v:'simnao',   label:'Sim / Não' },
+  { v:'oknok',    label:'OK / Não OK' },
+]
 
 export default function ChecklistConfigPage({ profile, can }: Props) {
   const [machines, setMachines] = useState<Machine[]>([])
@@ -46,8 +53,14 @@ export default function ChecklistConfigPage({ profile, can }: Props) {
     const d = novo.trim()
     if (!d || !selMaq) return
     const ordem = itens.length ? Math.max(...itens.map(i=>i.ordem))+1 : 1
-    setItens([...itens, { machine_id: selMaq.id, ordem, descricao: d, ativo: true }])
+    setItens([...itens, { machine_id: selMaq.id, ordem, descricao: d, ativo: true, tipo_resposta:'conforme' }])
     setNovo('')
+  }
+
+  function setTipo(idx: number, v: string) {
+    const arr = [...itens]
+    arr[idx] = { ...arr[idx], tipo_resposta: v }
+    setItens(arr)
   }
 
   function moverItem(idx: number, dir: -1|1) {
@@ -94,6 +107,7 @@ export default function ChecklistConfigPage({ profile, can }: Props) {
           ordem: i+1,
           descricao: it.descricao.trim(),
           ativo: it.ativo,
+          tipo_resposta: it.tipo_resposta || 'conforme',
         }))
         const { error } = await supabase.from('checklist_itens').insert(rows)
         if (error) throw error
@@ -187,6 +201,10 @@ export default function ChecklistConfigPage({ profile, can }: Props) {
                       </div>
                       <input value={it.descricao} onChange={e=>editarDesc(idx,e.target.value)}
                         style={{flex:1,padding:'6px 8px',borderRadius:'6px',border:'1px solid var(--bd)',background:'var(--bg2)',color:'var(--t1)',fontSize:'13px'}} />
+                      <select value={it.tipo_resposta||'conforme'} onChange={e=>setTipo(idx,e.target.value)} title="Tipo de resposta"
+                        style={{padding:'6px 8px',borderRadius:'6px',border:'1px solid var(--bd)',background:'var(--bg2)',color:'var(--t1)',fontSize:'12px',cursor:'pointer'}}>
+                        {TIPOS_RESP.map(t=><option key={t.v} value={t.v}>{t.label}</option>)}
+                      </select>
                       <button onClick={()=>toggleAtivo(idx)} title={it.ativo?'Ativo':'Inativo'}
                         style={{border:'none',background:'none',cursor:'pointer',fontSize:'16px'}}>
                         {it.ativo ? '✅' : '⬜'}
