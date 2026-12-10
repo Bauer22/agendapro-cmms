@@ -15,6 +15,12 @@ const ROTULOS: Record<string,{ok:string;nok:string}> = {
   simnao:   { ok:'✅ Sim',      nok:'❌ Não' },
   oknok:    { ok:'✅ OK',       nok:'❌ Não OK' },
 }
+
+const AVAL_LBL: Record<string,{cor:string;lbl:string;icon:string}> = {
+  aprovado:  { cor:'#16a34a', lbl:'Aprovado',      icon:'✅' },
+  ressalvas: { cor:'#f59e0b', lbl:'Com ressalvas', icon:'⚠️' },
+  reprovado: { cor:'#ef4444', lbl:'Reprovado',     icon:'❌' },
+}
 interface Resp { item_id: string; item_descricao: string; status: 'conforme'|'nao_conforme'|null; procedimento: string }
 interface Ocorrencia { descricao: string; avisado_quem: string; gravidade: string }
 
@@ -31,6 +37,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
   const [jaFeito, setJaFeito]   = useState<{id:string;hora:string}[]>([])
+  const [avalRecentes, setAvalRecentes] = useState<{status:string;mensagem:string|null;por:string|null;data:string}[]>([])
 
   const isGestor = can('users') || profile?.role==='superadmin' || profile?.role==='admin' || profile?.role==='supervisor'
 
@@ -76,6 +83,19 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       .eq('data', hoje())
       .order('created_at', { ascending:false })
     setJaFeito((feitos || []).map((f:any)=>({ id:f.id, hora: new Date(f.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) })))
+
+    // últimas avaliações do supervisor desta máquina (p/ o operador ver)
+    const { data: avals } = await supabase
+      .from('checklist_preenchimentos')
+      .select('data, aval_status, aval_mensagem, aval_por_nome, aval_em')
+      .eq('machine_id', m.id)
+      .not('aval_status', 'is', null)
+      .order('aval_em', { ascending:false })
+      .limit(5)
+    setAvalRecentes((avals || []).map((a:any)=>({
+      status: a.aval_status, mensagem: a.aval_mensagem, por: a.aval_por_nome,
+      data: a.data ? a.data.split('-').reverse().join('/') : '',
+    })))
   }
 
   function marcar(itemId: string, status: 'conforme'|'nao_conforme') {
@@ -197,6 +217,28 @@ export default function ChecklistFillPage({ profile, can }: Props) {
           {bloqueado
             ? `⚠️ Esta máquina já teve checklist hoje (${jaFeito.map(f=>f.hora).join(', ')}) e aceita apenas 1 por dia.`
             : `Já preenchido hoje às ${jaFeito.map(f=>f.hora).join(', ')}. Como é carregadeira, pode preencher de novo.`}
+        </div>
+      )}
+
+      {/* Avaliações do supervisor nesta máquina */}
+      {avalRecentes.length>0 && (
+        <div style={{marginBottom:'14px'}}>
+          <div style={{fontSize:'12px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'6px'}}>
+            Avaliação do supervisor
+          </div>
+          {avalRecentes.map((a,i)=>{
+            const v = AVAL_LBL[a.status] || AVAL_LBL.ressalvas
+            return (
+              <div key={i} style={{padding:'10px 12px',borderRadius:'10px',marginBottom:'6px',border:`1px solid ${v.cor}`,
+                background: a.status==='aprovado' ? 'rgba(22,163,74,.06)' : a.status==='reprovado' ? 'rgba(239,68,68,.07)' : 'rgba(245,158,11,.07)'}}>
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
+                  <span style={{fontWeight:800,fontSize:'13px',color:v.cor}}>{v.icon} {v.lbl}</span>
+                  <span style={{fontSize:'11px',color:'var(--t3)'}}>{a.data}{a.por?` · ${a.por}`:''}</span>
+                </div>
+                {a.mensagem && <div style={{fontSize:'13px',color:'var(--t1)',marginTop:'4px'}}>{a.mensagem}</div>}
+              </div>
+            )
+          })}
         </div>
       )}
 
