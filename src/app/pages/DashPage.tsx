@@ -12,6 +12,7 @@ const money = (v:number) => `R$ ${(v||0).toLocaleString('pt-BR',{minimumFraction
 
 export default function DashPage({ profile, can, onNavigate }: Props) {
   const [data, setData]     = useState<any>({})
+  const [chkDia, setChkDia] = useState<any[]>([])
   const [period, setPeriod] = useState<'mes'|'30d'|'ano'|'custom'>('mes')
   const [pFrom, setPFrom]   = useState('')
   const [pTo, setPTo]       = useState('')
@@ -19,6 +20,32 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   const [calMonth, setCalMonth] = useState(new Date())
 
   useEffect(() => { load() }, [period, pFrom, pTo])
+  useEffect(() => { loadChkDia() }, [])
+
+  async function loadChkDia() {
+    const hoje = new Date().toISOString().slice(0,10)
+    const { data: pre } = await supabase
+      .from('checklist_preenchimentos')
+      .select('id,machine_nome,operador_nome,created_at,turno,aval_status')
+      .eq('data', hoje)
+      .order('created_at', { ascending:false })
+    const lista = (pre || []) as any[]
+    if (lista.length) {
+      const ids = lista.map(p=>p.id)
+      const { data: resps } = await supabase
+        .from('checklist_respostas')
+        .select('preenchimento_id,status')
+        .in('preenchimento_id', ids)
+      const cont: Record<string,{c:number;n:number}> = {}
+      ;(resps||[]).forEach((r:any)=>{
+        cont[r.preenchimento_id] = cont[r.preenchimento_id] || {c:0,n:0}
+        if (r.status==='conforme') cont[r.preenchimento_id].c++
+        else if (r.status==='nao_conforme') cont[r.preenchimento_id].n++
+      })
+      lista.forEach(p=>{ const c=cont[p.id]||{c:0,n:0}; p.n_conf=c.c; p.n_nao=c.n })
+    }
+    setChkDia(lista)
+  }
 
   async function load() {
     try {
@@ -215,6 +242,50 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
     <div>
       {/* Painel de produção do dia (auto-refresh 5 min) */}
       <PainelProducaoDia />
+
+      {/* Checklists de hoje — mesmo visual da Produção */}
+      <div className="rounded-2xl p-3.5 mb-3" style={{
+        background:'linear-gradient(160deg,var(--s1),rgba(232,130,44,.05))',
+        border:'1px solid var(--bd)',
+        boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
+      }}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
+          <div style={{fontSize:'10.5px',fontWeight:800,color:'var(--br)',textTransform:'uppercase',letterSpacing:'1px'}}>✅ Checklists de hoje ({chkDia.length})</div>
+          <button onClick={loadChkDia}
+            style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'9px',padding:'6px 11px',color:'var(--cy)',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>
+            🔄 Atualizar
+          </button>
+        </div>
+
+        {chkDia.length===0 ? (
+          <div style={{fontSize:'12px',color:'var(--t3)',padding:'8px 2px'}}>Nenhum checklist preenchido hoje.</div>
+        ) : (
+          <div style={{display:'flex',gap:'10px',overflowX:'auto',paddingBottom:'6px'}}>
+            {chkDia.map((c:any)=>{
+              const aval = c.aval_status
+              const corAval = aval==='aprovado'?'#22c55e':aval==='reprovado'?'#ef4444':aval==='ressalvas'?'#f59e0b':'#64748b'
+              const lblAval = aval==='aprovado'?'Aprovado':aval==='reprovado'?'Reprovado':aval==='ressalvas'?'Ressalvas':'Sem avaliação'
+              const cor = (c.n_nao||0)>0 ? '#ef4444' : '#22c55e'
+              return (
+                <div key={c.id} onClick={()=>onNavigate('chk_dash')} title="Ver no Painel Checklist"
+                  className="rounded-2xl" style={{flex:'0 0 auto',minWidth:'190px',position:'relative',overflow:'hidden',padding:'11px 12px',cursor:'pointer',
+                    background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border:'1px solid var(--bd)',
+                    boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
+                  <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:cor,boxShadow:`0 0 12px ${cor}`}} />
+                  <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",letterSpacing:'-.3px'}}>{c.machine_nome}{c.turno?` · ${c.turno}`:''}</div>
+                  <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'2px'}}>{c.operador_nome}</div>
+                  <div style={{fontSize:'9px',color:'var(--t3)',marginTop:'1px'}}>{new Date(c.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</div>
+                  <div style={{display:'flex',gap:'8px',marginTop:'8px'}}>
+                    <span style={{fontSize:'11px',fontWeight:700,color:'#22c55e'}}>✅ {c.n_conf||0}</span>
+                    <span style={{fontSize:'11px',fontWeight:700,color:(c.n_nao||0)>0?'#ef4444':'var(--t3)'}}>❌ {c.n_nao||0}</span>
+                  </div>
+                  <div style={{marginTop:'6px',display:'inline-block',fontSize:'9px',fontWeight:700,color:corAval,border:`1px solid ${corAval}`,borderRadius:'6px',padding:'1px 6px'}}>{lblAval}</div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
 
       {/* KPIs */}
       <div className="rounded-xl p-2.5 mb-3" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
