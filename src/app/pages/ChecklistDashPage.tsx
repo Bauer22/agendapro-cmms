@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { Empty, Modal, Btn } from '@/components/ui'
 import toast from 'react-hot-toast'
 import type { UserProfile } from '@/types'
+import { verificarHorimetroGerarOS } from '@/lib/maintHorimetro'
 
 interface Props { profile: UserProfile|null; can:(p:string)=>boolean }
 
@@ -57,6 +58,12 @@ export default function ChecklistDashPage({ profile, can }: Props) {
   const [savingAval, setSavingAval] = useState(false)
 
   useEffect(() => { load() }, [periodo])
+  useEffect(() => { checarHorimetro() }, [])
+
+  async function checarHorimetro() {
+    const n = await verificarHorimetroGerarOS(profile?.company_id, profile?.display_name || profile?.email)
+    if (n>0) toast.success(`${n} OS de manutenção preventiva aberta(s) por horímetro 🔧`)
+  }
 
   function range(): [string,string] {
     if (periodo==='hoje') return [hoje(), hoje()]
