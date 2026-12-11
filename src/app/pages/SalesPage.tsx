@@ -624,6 +624,12 @@ export default function SalesPage({ profile, can }: Props) {
   const rep = orders.filter(o =>
     (!rFrom || (o.sale_date||'') >= rFrom) && (!rTo || (o.sale_date||'') <= rTo) &&
     (!rCli || o.client_id === rCli) && (!rProd || o.product_id === rProd) && o.status === 'active')
+  // NF complementares que pertencem às vendas do período filtrado
+  const repIds = new Set(rep.map((o:any)=>o.id))
+  const repNfc = nfcompls.filter((n:any)=> repIds.has(n.sale_id)
+    && (!rFrom || (n.data||'')>=rFrom) && (!rTo || (n.data||'')<=rTo))
+  const repNfcTon = repNfc.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
+  const repNfcVal = repNfc.reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
   const repTons = rep.reduce((s,o)=>s+(parseFloat(o.weight_tons)||0),0)
   const repM3   = rep.reduce((s,o)=>s+(parseFloat(o.volume_m3)||0),0)
   const repVal  = rep.reduce((s,o)=>s+(parseFloat(o.total_value)||0),0)
@@ -693,7 +699,38 @@ export default function SalesPage({ profile, can }: Props) {
         }),
         theme:'striped', headStyles:{fillColor:[30,58,110]}, styles:{fontSize:6.5},
       })
-      y = (doc as any).lastAutoTable.finalY + 8; var motMap = {}; rep.forEach(function(o){ var k = o.driver || 'Nao informado'; if(!motMap[k]) motMap[k]={cargas:0,tons:0,m3:0}; motMap[k].cargas++; motMap[k].tons += parseFloat(o.weight_tons)||0; motMap[k].m3 += parseFloat(o.volume_m3)||0; }); var motRows = Object.keys(motMap).map(function(k){ var d=motMap[k]; return [k, String(d.cargas), d.tons.toFixed(3), d.m3.toFixed(2), (d.cargas>0?(d.tons/d.cargas):0).toFixed(2)]; }).sort(function(a,b){return parseFloat(b[2])-parseFloat(a[2]);}); if(motRows.length>0){ autoTable(doc, { startY: y, head: [['Motorista','Viagens','Toneladas','m3','Media t/viagem']], body: motRows, theme:'grid', headStyles:{fillColor:[34,197,94]}, styles:{fontSize:8} }); }
+      y = (doc as any).lastAutoTable.finalY + 8
+
+      // ── NF COMPLEMENTARES do período (seção separada) ──
+      const idsRep = rep.map((o:any)=>o.id)
+      let qNfcPdf = supabase.from('nf_complementar').select('*').order('data',{ascending:true})
+      if (rFrom) qNfcPdf = qNfcPdf.gte('data', rFrom)
+      if (rTo)   qNfcPdf = qNfcPdf.lte('data', rTo)
+      const { data: nfcPdf } = await qNfcPdf
+      // só as que pertencem às vendas filtradas (respeita cliente/produto/período)
+      const nfcList = (nfcPdf||[]).filter((n:any)=> idsRep.includes(n.sale_id))
+      if (nfcList.length>0) {
+        if (y > 250) { doc.addPage(); y = 20 }
+        doc.setTextColor(168,85,247); doc.setFontSize(11); doc.setFont('helvetica','bold')
+        doc.text(`NF Complementares (${nfcList.length})`, 12, y)
+        const tT = nfcList.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
+        const tV = nfcList.reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
+        autoTable(doc, {
+          startY: y+3,
+          head: [['Data Emissão','NF Compl.','Romaneio','Cliente','Peso (t)','Vlr Unit','Valor Total']],
+          body: nfcList.map((n:any)=>[
+            fmtD(n.data), n.nf_numero||'—', String(n.romaneio_num||'—'), n.client_name||'—',
+            n.tonelada?(+n.tonelada).toFixed(2):'—',
+            n.valor_unit?money(+n.valor_unit):'—', money(+n.valor_total||0),
+          ]),
+          foot: [['','','','TOTAL', tT.toFixed(2)+' t', '', money(tV)]],
+          theme:'grid', headStyles:{fillColor:[88,28,135]}, footStyles:{fillColor:[88,28,135]}, styles:{fontSize:7},
+          columnStyles:{4:{halign:'right'},5:{halign:'right'},6:{halign:'right'}},
+        })
+        y = (doc as any).lastAutoTable.finalY + 8
+      }
+
+      var motMap = {}; rep.forEach(function(o){ var k = o.driver || 'Nao informado'; if(!motMap[k]) motMap[k]={cargas:0,tons:0,m3:0}; motMap[k].cargas++; motMap[k].tons += parseFloat(o.weight_tons)||0; motMap[k].m3 += parseFloat(o.volume_m3)||0; }); var motRows = Object.keys(motMap).map(function(k){ var d=motMap[k]; return [k, String(d.cargas), d.tons.toFixed(3), d.m3.toFixed(2), (d.cargas>0?(d.tons/d.cargas):0).toFixed(2)]; }).sort(function(a,b){return parseFloat(b[2])-parseFloat(a[2]);}); if(motRows.length>0){ autoTable(doc, { startY: y, head: [['Motorista','Viagens','Toneladas','m3','Media t/viagem']], body: motRows, theme:'grid', headStyles:{fillColor:[34,197,94]}, styles:{fontSize:8} }); }
       // -- Conta Corrente + Recebimentos: SÓ quando filtrado por um parceiro (cliente) --
       if (rCli) {
       var nomeCliVen = rCli ? (clients.find(function(x){return x.id===rCli;})||{}).name : null;
@@ -808,7 +845,7 @@ export default function SalesPage({ profile, can }: Props) {
 
       <div className="flex gap-2 mb-3">
         {(['open','all','relatorio','extrato','autoriz','folha','nfcompl'] as const).map(t => (
-          <div key={t} onClick={() => { setTab(t); if(t!=='relatorio' && t!=='extrato' && t!=='autoriz' && t!=='folha' && t!=='nfcompl') setLoading(true); if(t==='autoriz') loadAutorizacoes(); if(t==='nfcompl') loadNfcompl() }}
+          <div key={t} onClick={() => { setTab(t); if(t!=='relatorio' && t!=='extrato' && t!=='autoriz' && t!=='folha' && t!=='nfcompl') setLoading(true); if(t==='autoriz') loadAutorizacoes(); if(t==='nfcompl'||t==='relatorio') loadNfcompl() }}
             style={{ flex:1, textAlign:'center', padding:'7px', borderRadius:'10px', fontSize:'10px', fontWeight:700, cursor:'pointer',
               background: tab===t ? 'rgba(249,115,22,.12)' : 'var(--s1)',
               border: `1px solid ${tab===t ? 'rgba(249,115,22,.4)' : 'var(--bd)'}`,
@@ -1236,6 +1273,33 @@ export default function SalesPage({ profile, can }: Props) {
                 ))}
               </div>
             </>
+          )}
+
+          {/* NF Complementares do período */}
+          {repNfc.length > 0 && (
+            <div style={{marginTop:'4px'}}>
+              <div style={{fontSize:'10px',fontWeight:700,color:'#a855f7',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'6px'}}>🧾 NF Complementares</div>
+              <div className="rounded-xl overflow-hidden mb-3" style={{border:'1px solid #a855f7'}}>
+                <div className="grid px-3 py-2" style={{gridTemplateColumns:'60px 70px 56px 1fr 52px 76px',background:'rgba(168,85,247,.12)',fontSize:'9px',fontWeight:700,color:'#a855f7',textTransform:'uppercase'}}>
+                  <span>Data</span><span>NF Compl.</span><span>Romaneio</span><span>Cliente</span><span style={{textAlign:'right'}}>Ton</span><span style={{textAlign:'right'}}>Total</span>
+                </div>
+                {repNfc.map((n:any,i:number)=>(
+                  <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'60px 70px 56px 1fr 52px 76px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
+                    <span style={{color:'var(--t2)'}}>{n.data?new Date(n.data+'T00:00:00').toLocaleDateString('pt-BR'):'—'}</span>
+                    <span style={{color:'#a855f7',fontWeight:700}}>{n.nf_numero}</span>
+                    <span style={{color:'var(--t3)'}}>{n.romaneio_num||'—'}</span>
+                    <span style={{fontWeight:600}}>{n.client_name||'—'}</span>
+                    <span style={{textAlign:'right',color:'var(--cy)'}}>{n.tonelada?(+n.tonelada).toFixed(2):'—'}</span>
+                    <span style={{textAlign:'right',color:'#a855f7',fontWeight:700}}>{n.valor_total?money(+n.valor_total).replace('R$ ',''):'—'}</span>
+                  </div>
+                ))}
+                <div className="grid px-3 py-2" style={{gridTemplateColumns:'60px 70px 56px 1fr 52px 76px',background:'rgba(168,85,247,.12)',borderTop:'2px solid #a855f7',fontSize:'11px',fontWeight:800}}>
+                  <span style={{gridColumn:'span 4',color:'#a855f7'}}>TOTAL COMPLEMENTARES</span>
+                  <span style={{textAlign:'right',color:'var(--cy)'}}>{repNfcTon.toFixed(2)}</span>
+                  <span style={{textAlign:'right',color:'#a855f7'}}>{money(repNfcVal).replace('R$ ','')}</span>
+                </div>
+              </div>
+            </div>
           )}
         </>
       )}
