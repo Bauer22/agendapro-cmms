@@ -629,6 +629,8 @@ export default function SalesPage({ profile, can }: Props) {
   const repIds = new Set(rep.map((o:any)=>o.id))
   // toda complementar vinculada a uma venda do relatório (vínculo pela venda, não pela data)
   const repNfc = nfcompls.filter((n:any)=> repIds.has(n.sale_id))
+  const nfVendaMapTela: Record<string,string> = {}
+  rep.forEach((o:any)=>{ nfVendaMapTela[o.id] = o.invoice||'' })
   const repNfcTon = repNfc.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
   const repNfcVal = repNfc.reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
   const repTons = rep.reduce((s,o)=>s+(parseFloat(o.weight_tons)||0),0)
@@ -687,6 +689,11 @@ export default function SalesPage({ profile, can }: Props) {
         theme:'grid', headStyles:{fillColor:[59,130,246]}, styles:{fontSize:8},
       })
       y = (doc as any).lastAutoTable.finalY + 8
+      if (y > 250) { doc.addPage(); y = 20 }
+      doc.setTextColor(30,58,110); doc.setFontSize(11); doc.setFont('helvetica','bold')
+      doc.text('Vendas — NF Normais', 12, y); y += 3
+      const totVendaTon = rep.reduce((s:number,o:any)=>s+(parseFloat(o.weight_tons)||0),0)
+      const totVendaVal = rep.reduce((s:number,o:any)=>s+(parseFloat(o.total_value)||0),0)
       autoTable(doc, {
         startY: y, head: [['Romaneio','NF','Data','Cliente','Motorista','Placa','Produto','Ton','m³','Vlr Unit','Valor','Pgto']],
         body: [...rep].sort((a,b)=>(a.sale_date||'').localeCompare(b.sale_date||'')).map(o=>{
@@ -698,7 +705,9 @@ export default function SalesPage({ profile, can }: Props) {
             o.weight_tons?parseFloat(o.weight_tons).toFixed(2):'—', o.volume_m3?vol.toFixed(1):'—',
             unit>0?money(unit):'—', tot>0?money(tot):'—', o.payment_status==='pago'?'Pago':o.payment_status==='pendente'?'Pend.':'—']
         }),
-        theme:'striped', headStyles:{fillColor:[30,58,110]}, styles:{fontSize:6.5},
+        foot: [['','','','','','','TOTAL', totVendaTon.toFixed(2), '', '', money(totVendaVal), '']],
+        theme:'striped', headStyles:{fillColor:[30,58,110]}, footStyles:{fillColor:[30,58,110],textColor:[255,255,255],fontStyle:'bold'}, styles:{fontSize:6.5},
+        columnStyles:{7:{halign:'right'},10:{halign:'right'}},
       })
       y = (doc as any).lastAutoTable.finalY + 8
 
@@ -714,17 +723,20 @@ export default function SalesPage({ profile, can }: Props) {
         doc.text(`NF Complementares (${nfcList.length})`, 12, y)
         const tT = nfcList.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
         const tV = nfcList.reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
+        // mapa sale_id -> NF original da venda
+        const nfVendaMap:Record<string,string> = {}
+        rep.forEach((o:any)=>{ nfVendaMap[o.id] = o.invoice||'' })
         autoTable(doc, {
           startY: y+3,
-          head: [['Data Emissão','NF Compl.','Romaneio','Cliente','Peso (t)','Vlr Unit','Valor Total']],
+          head: [['Data Emissão','NF Compl.','Romaneio','NF Venda','Cliente','Peso (t)','Vlr Unit','Valor Total']],
           body: nfcList.map((n:any)=>[
-            fmtD(n.data), n.nf_numero||'—', String(n.romaneio_num||'—'), n.client_name||'—',
+            fmtD(n.data), n.nf_numero||'—', String(n.romaneio_num||'—'), nfVendaMap[n.sale_id]||'—', n.client_name||'—',
             n.tonelada?(+n.tonelada).toFixed(2):'—',
             n.valor_unit?money(+n.valor_unit):'—', money(+n.valor_total||0),
           ]),
-          foot: [['','','','TOTAL', tT.toFixed(2)+' t', '', money(tV)]],
+          foot: [['','','','','TOTAL', tT.toFixed(2)+' t', '', money(tV)]],
           theme:'grid', headStyles:{fillColor:[88,28,135]}, footStyles:{fillColor:[88,28,135]}, styles:{fontSize:7},
-          columnStyles:{4:{halign:'right'},5:{halign:'right'},6:{halign:'right'}},
+          columnStyles:{5:{halign:'right'},6:{halign:'right'},7:{halign:'right'}},
         })
         y = (doc as any).lastAutoTable.finalY + 8
       }
@@ -1279,21 +1291,22 @@ export default function SalesPage({ profile, can }: Props) {
             <div style={{marginTop:'4px'}}>
               <div style={{fontSize:'10px',fontWeight:700,color:'#a855f7',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'6px'}}>🧾 NF Complementares</div>
               <div className="rounded-xl overflow-hidden mb-3" style={{border:'1px solid #a855f7'}}>
-                <div className="grid px-3 py-2" style={{gridTemplateColumns:'60px 70px 56px 1fr 52px 76px',background:'rgba(168,85,247,.12)',fontSize:'9px',fontWeight:700,color:'#a855f7',textTransform:'uppercase'}}>
-                  <span>Data</span><span>NF Compl.</span><span>Romaneio</span><span>Cliente</span><span style={{textAlign:'right'}}>Ton</span><span style={{textAlign:'right'}}>Total</span>
+                <div className="grid px-3 py-2" style={{gridTemplateColumns:'58px 64px 52px 58px 1fr 48px 72px',background:'rgba(168,85,247,.12)',fontSize:'9px',fontWeight:700,color:'#a855f7',textTransform:'uppercase'}}>
+                  <span>Data</span><span>NF Compl.</span><span>Romaneio</span><span>NF Venda</span><span>Cliente</span><span style={{textAlign:'right'}}>Ton</span><span style={{textAlign:'right'}}>Total</span>
                 </div>
                 {repNfc.map((n:any,i:number)=>(
-                  <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'60px 70px 56px 1fr 52px 76px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
+                  <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'58px 64px 52px 58px 1fr 48px 72px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
                     <span style={{color:'var(--t2)'}}>{n.data?new Date(n.data+'T00:00:00').toLocaleDateString('pt-BR'):'—'}</span>
                     <span style={{color:'#a855f7',fontWeight:700}}>{n.nf_numero}</span>
                     <span style={{color:'var(--t3)'}}>{n.romaneio_num||'—'}</span>
+                    <span style={{color:'var(--t3)'}}>{nfVendaMapTela[n.sale_id]||'—'}</span>
                     <span style={{fontWeight:600}}>{n.client_name||'—'}</span>
                     <span style={{textAlign:'right',color:'var(--cy)'}}>{n.tonelada?(+n.tonelada).toFixed(2):'—'}</span>
                     <span style={{textAlign:'right',color:'#a855f7',fontWeight:700}}>{n.valor_total?money(+n.valor_total).replace('R$ ',''):'—'}</span>
                   </div>
                 ))}
-                <div className="grid px-3 py-2" style={{gridTemplateColumns:'60px 70px 56px 1fr 52px 76px',background:'rgba(168,85,247,.12)',borderTop:'2px solid #a855f7',fontSize:'11px',fontWeight:800}}>
-                  <span style={{gridColumn:'span 4',color:'#a855f7'}}>TOTAL COMPLEMENTARES</span>
+                <div className="grid px-3 py-2" style={{gridTemplateColumns:'58px 64px 52px 58px 1fr 48px 72px',background:'rgba(168,85,247,.12)',borderTop:'2px solid #a855f7',fontSize:'11px',fontWeight:800}}>
+                  <span style={{gridColumn:'span 5',color:'#a855f7'}}>TOTAL COMPLEMENTARES</span>
                   <span style={{textAlign:'right',color:'var(--cy)'}}>{repNfcTon.toFixed(2)}</span>
                   <span style={{textAlign:'right',color:'#a855f7'}}>{money(repNfcVal).replace('R$ ','')}</span>
                 </div>
