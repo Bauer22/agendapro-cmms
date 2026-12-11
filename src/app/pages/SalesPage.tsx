@@ -627,8 +627,8 @@ export default function SalesPage({ profile, can }: Props) {
     (!rCli || o.client_id === rCli) && (!rProd || o.product_id === rProd) && o.status === 'active')
   // NF complementares que pertencem às vendas do período filtrado
   const repIds = new Set(rep.map((o:any)=>o.id))
-  const repNfc = nfcompls.filter((n:any)=> repIds.has(n.sale_id)
-    && (!rFrom || (n.data||'')>=rFrom) && (!rTo || (n.data||'')<=rTo))
+  // toda complementar vinculada a uma venda do relatório (vínculo pela venda, não pela data)
+  const repNfc = nfcompls.filter((n:any)=> repIds.has(n.sale_id))
   const repNfcTon = repNfc.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
   const repNfcVal = repNfc.reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
   const repTons = rep.reduce((s,o)=>s+(parseFloat(o.weight_tons)||0),0)
@@ -702,14 +702,12 @@ export default function SalesPage({ profile, can }: Props) {
       })
       y = (doc as any).lastAutoTable.finalY + 8
 
-      // ── NF COMPLEMENTARES do período (seção separada) ──
-      const idsRep = rep.map((o:any)=>o.id)
-      let qNfcPdf = supabase.from('nf_complementar').select('*').order('data',{ascending:true})
-      if (rFrom) qNfcPdf = qNfcPdf.gte('data', rFrom)
-      if (rTo)   qNfcPdf = qNfcPdf.lte('data', rTo)
-      const { data: nfcPdf } = await qNfcPdf
-      // só as que pertencem às vendas filtradas (respeita cliente/produto/período)
-      const nfcList = (nfcPdf||[]).filter((n:any)=> idsRep.includes(n.sale_id))
+      // ── NF COMPLEMENTARES das vendas listadas (seção separada) ──
+      const idsRep = new Set(rep.map((o:any)=>o.id))
+      const { data: nfcPdf } = await supabase.from('nf_complementar')
+        .select('*').in('sale_id', rep.map((o:any)=>o.id)).order('data',{ascending:true})
+      // toda complementar vinculada a uma venda do relatório (não filtra pela data da complementar)
+      const nfcList = (nfcPdf||[]).filter((n:any)=> idsRep.has(n.sale_id))
       if (nfcList.length>0) {
         if (y > 250) { doc.addPage(); y = 20 }
         doc.setTextColor(168,85,247); doc.setFontSize(11); doc.setFont('helvetica','bold')
