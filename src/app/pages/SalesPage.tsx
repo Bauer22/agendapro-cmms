@@ -691,9 +691,9 @@ export default function SalesPage({ profile, can }: Props) {
       const pageW = doc.internal.pageSize.getWidth()
       const cardW = (pageW - 24 - 9) / 4
       const cards: [string,string,[number,number,number]][] = [
-        ['VENDAS (NF normais)', 'R$ '+fmtR(repVal), [59,130,246]],
-        ['NF COMPLEMENTARES', 'R$ '+fmtR(totComplVal), [168,85,247]],
-        ['TOTAL GERAL', 'R$ '+fmtR(totGeralVal), [16,185,129]],
+        ['VENDAS (NF normais)', money(repVal), [59,130,246]],
+        ['NF COMPLEMENTARES', money(totComplVal), [168,85,247]],
+        ['TOTAL GERAL', money(totGeralVal), [16,185,129]],
         ['TONELADAS TOTAIS', totGeralTon.toFixed(2)+' t', [245,158,11]],
       ]
       cards.forEach((c,i)=>{
