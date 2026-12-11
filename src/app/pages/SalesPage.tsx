@@ -678,27 +678,58 @@ export default function SalesPage({ profile, can }: Props) {
       if (rProd) fi += `Produto: ${products.find(x=>x.id===rProd)?.name||''}`
       doc.text(fi || `Gerado em ${new Date().toLocaleDateString('pt-BR')}`, 12, 18)
 
-      autoTable(doc, {
-        startY: 30, head: [['Produto','Romaneios','Toneladas','Metros','Faturado']],
-        body: prodRows.map(p=>[p.nome, String(p.qtd), p.tons.toFixed(3), p.m3.toFixed(2), money(p.val)]),
-        foot: [['TOTAL', String(rep.length), repTons.toFixed(3), repM3.toFixed(2), money(repVal)]],
-        theme:'grid', headStyles:{fillColor:[249,115,22]}, footStyles:{fillColor:[30,58,110]}, styles:{fontSize:8},
-      })
-      let y = (doc as any).lastAutoTable.finalY + 8
-      autoTable(doc, {
-        startY: y, head: [['Cliente','Romaneios','Toneladas','Metros','Faturado']],
-        body: cliRows.map(x=>[x.nome, String(x.qtd), x.tons.toFixed(3), x.m3.toFixed(2), money(x.val)]),
-        theme:'grid', headStyles:{fillColor:[59,130,246]}, styles:{fontSize:8},
-      })
-      y = (doc as any).lastAutoTable.finalY + 8
-      // ── TABELA ÚNICA: venda + complementar intercaladas ──
-      // busca as complementares das vendas listadas
+      // busca as complementares das vendas listadas (antes dos cards)
       const { data: nfcPdf } = await supabase.from('nf_complementar')
         .select('*').in('sale_id', rep.map((o:any)=>o.id))
+      const totComplVal = (nfcPdf||[]).reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
+      const totComplTon = (nfcPdf||[]).reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
+      const totGeralVal = repVal + totComplVal
+      const totGeralTon = repTons + totComplTon
+
+      // ── CARDS DE TOTAL (padrão profissional) ──
+      let y = 32
+      const pageW = doc.internal.pageSize.getWidth()
+      const cardW = (pageW - 24 - 9) / 4
+      const cards: [string,string,[number,number,number]][] = [
+        ['VENDAS (NF normais)', 'R$ '+fmtR(repVal), [59,130,246]],
+        ['NF COMPLEMENTARES', 'R$ '+fmtR(totComplVal), [168,85,247]],
+        ['TOTAL GERAL', 'R$ '+fmtR(totGeralVal), [16,185,129]],
+        ['TONELADAS TOTAIS', totGeralTon.toFixed(2)+' t', [245,158,11]],
+      ]
+      cards.forEach((c,i)=>{
+        const cx = 12 + i*(cardW+3)
+        doc.setFillColor(c[2][0],c[2][1],c[2][2])
+        doc.roundedRect(cx, y, cardW, 18, 2, 2, 'F')
+        doc.setTextColor(255,255,255); doc.setFontSize(6); doc.setFont('helvetica','bold')
+        doc.text(c[0], cx+3, y+6)
+        doc.setFontSize(10); doc.text(c[1], cx+3, y+14)
+      })
+      y += 25
+      doc.setTextColor(20,20,20)
+
+      // No modo COMPLETO mostra Por Produto e Por Cliente; no PERÍODO vai direto aos detalhes
+      if (rModo==='completo') {
+        autoTable(doc, {
+          startY: y, head: [['Produto','Romaneios','Toneladas','Metros','Faturado']],
+          body: prodRows.map(p=>[p.nome, String(p.qtd), p.tons.toFixed(3), p.m3.toFixed(2), money(p.val)]),
+          foot: [['TOTAL', String(rep.length), repTons.toFixed(3), repM3.toFixed(2), money(repVal)]],
+          theme:'grid', headStyles:{fillColor:[249,115,22]}, footStyles:{fillColor:[30,58,110]}, styles:{fontSize:8},
+        })
+        y = (doc as any).lastAutoTable.finalY + 8
+        autoTable(doc, {
+          startY: y, head: [['Cliente','Romaneios','Toneladas','Metros','Faturado']],
+          body: cliRows.map(x=>[x.nome, String(x.qtd), x.tons.toFixed(3), x.m3.toFixed(2), money(x.val)]),
+          theme:'grid', headStyles:{fillColor:[59,130,246]}, styles:{fontSize:8},
+        })
+        y = (doc as any).lastAutoTable.finalY + 8
+      }
+      // ── TABELA ÚNICA: venda + complementar ──
       const nfcPorVenda:Record<string,any[]> = {}
       ;(nfcPdf||[]).forEach((n:any)=>{ (nfcPorVenda[n.sale_id] = nfcPorVenda[n.sale_id]||[]).push(n) })
       const nfcList = nfcPdf||[]
 
+      // Modo PERÍODO (simplificado): não mostra a tabela detalhada linha a linha, só os totais (cards)
+      if (rModo==='completo') {
       if (y > 250) { doc.addPage(); y = 20 }
       doc.setTextColor(30,58,110); doc.setFontSize(11); doc.setFont('helvetica','bold')
       doc.text('Vendas + NF Complementares', 12, y); y += 3
@@ -755,6 +786,7 @@ export default function SalesPage({ profile, can }: Props) {
       }
 
       var motMap = {}; rep.forEach(function(o){ var k = o.driver || 'Nao informado'; if(!motMap[k]) motMap[k]={cargas:0,tons:0,m3:0}; motMap[k].cargas++; motMap[k].tons += parseFloat(o.weight_tons)||0; motMap[k].m3 += parseFloat(o.volume_m3)||0; }); var motRows = Object.keys(motMap).map(function(k){ var d=motMap[k]; return [k, String(d.cargas), d.tons.toFixed(3), d.m3.toFixed(2), (d.cargas>0?(d.tons/d.cargas):0).toFixed(2)]; }).sort(function(a,b){return parseFloat(b[2])-parseFloat(a[2]);}); if(motRows.length>0){ autoTable(doc, { startY: y, head: [['Motorista','Viagens','Toneladas','m3','Media t/viagem']], body: motRows, theme:'grid', headStyles:{fillColor:[34,197,94]}, styles:{fontSize:8} }); }
+      } // fim do if (rModo==='completo') — detalhes só no modo completo
       // -- Conta Corrente + Recebimentos: SÓ quando filtrado por um parceiro (cliente) --
       if (rCli) {
       var nomeCliVen = rCli ? (clients.find(function(x){return x.id===rCli;})||{}).name : null;
