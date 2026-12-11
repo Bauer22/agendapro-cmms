@@ -689,56 +689,57 @@ export default function SalesPage({ profile, can }: Props) {
         theme:'grid', headStyles:{fillColor:[59,130,246]}, styles:{fontSize:8},
       })
       y = (doc as any).lastAutoTable.finalY + 8
+      // ── TABELA ÚNICA: venda + complementar intercaladas ──
+      // busca as complementares das vendas listadas
+      const { data: nfcPdf } = await supabase.from('nf_complementar')
+        .select('*').in('sale_id', rep.map((o:any)=>o.id))
+      const nfcPorVenda:Record<string,any[]> = {}
+      ;(nfcPdf||[]).forEach((n:any)=>{ (nfcPorVenda[n.sale_id] = nfcPorVenda[n.sale_id]||[]).push(n) })
+      const nfcList = nfcPdf||[]
+
       if (y > 250) { doc.addPage(); y = 20 }
       doc.setTextColor(30,58,110); doc.setFontSize(11); doc.setFont('helvetica','bold')
-      doc.text('Vendas — NF Normais', 12, y); y += 3
-      const totVendaTon = rep.reduce((s:number,o:any)=>s+(parseFloat(o.weight_tons)||0),0)
-      const totVendaVal = rep.reduce((s:number,o:any)=>s+(parseFloat(o.total_value)||0),0)
+      doc.text('Vendas + NF Complementares', 12, y); y += 3
+
+      // totais somando venda + complementar
+      let totTonGeral = 0, totValGeral = 0
+      const linhas:any[] = []
+      const tiposLinha:string[] = []   // 'venda' | 'compl' para colorir
+      ;[...rep].sort((a,b)=>(a.sale_date||'').localeCompare(b.sale_date||'')).forEach((o:any)=>{
+        const vol = parseFloat(o.volume_m3)||0, tot = parseFloat(o.total_value)||0
+        const ton = parseFloat(o.weight_tons)||0
+        const unit = (o.unit_price!=null && o.unit_price!=='') ? (parseFloat(o.unit_price)||0) : (vol>0 ? tot/vol : 0)
+        totTonGeral += ton; totValGeral += tot
+        linhas.push([ String(o.romaneio_num||''), 'NF '+(o.invoice||'—'), fmtD(o.sale_date), o.client_name||'—', o.product_name||'—',
+          ton?ton.toFixed(2):'—', unit>0?money(unit):'—', tot>0?money(tot):'—' ])
+        tiposLinha.push('venda')
+        // complementares daquele romaneio, logo abaixo
+        ;(nfcPorVenda[o.id]||[]).forEach((n:any)=>{
+          const tc=+n.tonelada||0, vc=+n.valor_total||0
+          totTonGeral += tc; totValGeral += vc
+          linhas.push([ '↳ compl.', 'NF '+(n.nf_numero||'—'), fmtD(n.data), 'Complementar NF '+(o.invoice||'—'), o.product_name||'—',
+            tc?tc.toFixed(2):'—', n.valor_unit?money(+n.valor_unit):'—', money(vc) ])
+          tiposLinha.push('compl')
+        })
+      })
+
       autoTable(doc, {
-        startY: y, head: [['Romaneio','NF','Data','Cliente','Motorista','Placa','Produto','Ton','m³','Vlr Unit','Valor','Pgto']],
-        body: [...rep].sort((a,b)=>(a.sale_date||'').localeCompare(b.sale_date||'')).map(o=>{
-          const vol = parseFloat(o.volume_m3)||0
-          const tot = parseFloat(o.total_value)||0
-          // usa unit_price salvo; se não houver, calcula total ÷ m³
-          const unit = (o.unit_price!=null && o.unit_price!=='') ? (parseFloat(o.unit_price)||0) : (vol>0 ? tot/vol : 0)
-          return [String(o.romaneio_num||''), o.invoice||'—', fmtD(o.sale_date), o.client_name||'—', o.driver||'—', o.plate||'—', o.product_name||'—',
-            o.weight_tons?parseFloat(o.weight_tons).toFixed(2):'—', o.volume_m3?vol.toFixed(1):'—',
-            unit>0?money(unit):'—', tot>0?money(tot):'—', o.payment_status==='pago'?'Pago':o.payment_status==='pendente'?'Pend.':'—']
-        }),
-        foot: [['','','','','','','TOTAL', totVendaTon.toFixed(2), '', '', money(totVendaVal), '']],
-        theme:'striped', headStyles:{fillColor:[30,58,110]}, footStyles:{fillColor:[30,58,110],textColor:[255,255,255],fontStyle:'bold'}, styles:{fontSize:6.5},
-        columnStyles:{7:{halign:'right'},10:{halign:'right'}},
+        startY: y,
+        head: [['Romaneio','NF','Data','Cliente / Ref.','Produto','Ton','Vlr Unit','Valor']],
+        body: linhas,
+        foot: [['','','','','TOTAL GERAL', totTonGeral.toFixed(2)+' t', '', money(totValGeral)]],
+        theme:'grid', headStyles:{fillColor:[30,58,110]}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold'},
+        styles:{fontSize:7}, columnStyles:{5:{halign:'right'},6:{halign:'right'},7:{halign:'right'}},
+        didParseCell: (d:any)=>{
+          if (d.section==='body' && tiposLinha[d.row.index]==='compl') {
+            d.cell.styles.fillColor = [243,232,255]   // roxo claro p/ complementar
+            d.cell.styles.textColor = [107,33,168]
+          }
+        },
       })
       y = (doc as any).lastAutoTable.finalY + 8
 
-      // ── NF COMPLEMENTARES das vendas listadas (seção separada) ──
-      const idsRep = new Set(rep.map((o:any)=>o.id))
-      const { data: nfcPdf } = await supabase.from('nf_complementar')
-        .select('*').in('sale_id', rep.map((o:any)=>o.id)).order('data',{ascending:true})
-      // toda complementar vinculada a uma venda do relatório (não filtra pela data da complementar)
-      const nfcList = (nfcPdf||[]).filter((n:any)=> idsRep.has(n.sale_id))
-      if (nfcList.length>0) {
-        if (y > 250) { doc.addPage(); y = 20 }
-        doc.setTextColor(168,85,247); doc.setFontSize(11); doc.setFont('helvetica','bold')
-        doc.text(`NF Complementares (${nfcList.length})`, 12, y)
-        const tT = nfcList.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
-        const tV = nfcList.reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
-        // mapa sale_id -> NF original da venda
-        const nfVendaMap:Record<string,string> = {}
-        rep.forEach((o:any)=>{ nfVendaMap[o.id] = o.invoice||'' })
-        autoTable(doc, {
-          startY: y+3,
-          head: [['Data Emissão','NF Compl.','Romaneio','NF Venda','Cliente','Peso (t)','Vlr Unit','Valor Total']],
-          body: nfcList.map((n:any)=>[
-            fmtD(n.data), n.nf_numero||'—', String(n.romaneio_num||'—'), nfVendaMap[n.sale_id]||'—', n.client_name||'—',
-            n.tonelada?(+n.tonelada).toFixed(2):'—',
-            n.valor_unit?money(+n.valor_unit):'—', money(+n.valor_total||0),
-          ]),
-          foot: [['','','','','TOTAL', tT.toFixed(2)+' t', '', money(tV)]],
-          theme:'grid', headStyles:{fillColor:[88,28,135]}, footStyles:{fillColor:[88,28,135]}, styles:{fontSize:7},
-          columnStyles:{5:{halign:'right'},6:{halign:'right'},7:{halign:'right'}},
-        })
-        y = (doc as any).lastAutoTable.finalY + 8
+      if (false) {
       }
 
       var motMap = {}; rep.forEach(function(o){ var k = o.driver || 'Nao informado'; if(!motMap[k]) motMap[k]={cargas:0,tons:0,m3:0}; motMap[k].cargas++; motMap[k].tons += parseFloat(o.weight_tons)||0; motMap[k].m3 += parseFloat(o.volume_m3)||0; }); var motRows = Object.keys(motMap).map(function(k){ var d=motMap[k]; return [k, String(d.cargas), d.tons.toFixed(3), d.m3.toFixed(2), (d.cargas>0?(d.tons/d.cargas):0).toFixed(2)]; }).sort(function(a,b){return parseFloat(b[2])-parseFloat(a[2]);}); if(motRows.length>0){ autoTable(doc, { startY: y, head: [['Motorista','Viagens','Toneladas','m3','Media t/viagem']], body: motRows, theme:'grid', headStyles:{fillColor:[34,197,94]}, styles:{fontSize:8} }); }
