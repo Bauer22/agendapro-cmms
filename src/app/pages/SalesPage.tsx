@@ -64,6 +64,18 @@ export default function SalesPage({ profile, can }: Props) {
     setAutorizacoes(data || [])
   }
 
+  async function abrirEdicaoRomaneio(o:any) {
+    // carrega a NF complementar vinculada (se houver) para edição
+    const { data } = await supabase.from('nf_complementar').select('*').eq('sale_id', o.id).limit(1).maybeSingle()
+    if (data) {
+      setEditing({ ...o, tem_nfc:true, nfc_numero:data.nf_numero, nfc_tonelada:data.tonelada!=null?String(data.tonelada):'',
+        nfc_unit:data.valor_unit!=null?String(data.valor_unit):'', nfc_total:data.valor_total!=null?String(data.valor_total):'' })
+    } else {
+      setEditing({ ...o, tem_nfc:false })
+    }
+    setModal(true)
+  }
+
   async function loadNfcompl() {
     const { data } = await supabase.from('nf_complementar')
       .select('*').order('data', { ascending: false }).order('created_at', { ascending: false }).limit(300)
@@ -504,6 +516,28 @@ export default function SalesPage({ profile, can }: Props) {
       : await supabase.from('sales_orders').insert(obj).select().single()
 
     if (error) { toast.error('Erro: ' + error.message); setSaving(false); return }
+
+    // NF Complementar vinculada a este romaneio
+    const saleId = savedOrder?.id || editing.id
+    if (saleId) {
+      // remove complementar anterior deste romaneio (evita duplicar ao editar)
+      await supabase.from('nf_complementar').delete().eq('sale_id', saleId)
+      if (editing.tem_nfc && editing.nfc_numero) {
+        const t = num(editing.nfc_tonelada), vu = num(editing.nfc_unit)
+        await supabase.from('nf_complementar').insert({
+          company_id: profile?.company_id,
+          sale_id: saleId,
+          romaneio_num: savedOrder?.romaneio_num || editing.romaneio_num || null,
+          client_name: obj.client_name || null,
+          nf_numero: String(editing.nfc_numero).trim(),
+          data: obj.sale_date || new Date().toISOString().slice(0,10),
+          tonelada: t || null,
+          valor_unit: vu || null,
+          valor_total: t>0&&vu>0 ? +(t*vu).toFixed(2) : (num(editing.nfc_total)||null),
+          created_by: profile?.display_name || profile?.email,
+        })
+      }
+    }
 
     // Marca os pacotes informados como "saído" e liga à venda
     if (editing.pacote_nums) {
@@ -1311,7 +1345,7 @@ export default function SalesPage({ profile, can }: Props) {
                 </div>
                 <div className="flex gap-1 ml-2" onClick={ev => ev.stopPropagation()}>
                   {o.status === 'active' && <>
-                    <Btn onClick={() => { setEditing(o); setModal(true) }} size="sm">✏️</Btn>
+                    <Btn onClick={() => abrirEdicaoRomaneio(o)} size="sm">✏️</Btn>
                     <Btn onClick={() => cancel(o.id)} variant="danger" size="sm">✕</Btn>
                   </>}
                 </div>
@@ -1465,6 +1499,34 @@ export default function SalesPage({ profile, can }: Props) {
             setEditing((e:any) => ({...e, unit_price:v, total_value: qtd>0&&up>0 ? (qtd*up).toFixed(2) : e.total_value}))
           }} type="number" placeholder="0.00" />
           <Input label="Valor total R$" value={editing.total_value} onChange={(v:string) => setEditing((e:any) => ({...e, total_value:v}))} type="number" placeholder="0.00" />
+        </div>
+
+        {/* NF Complementar dentro do romaneio */}
+        <div style={{marginTop:'8px',borderTop:'1px dashed var(--bd)',paddingTop:'8px'}}>
+          <label style={{display:'flex',alignItems:'center',gap:'8px',cursor:'pointer',fontSize:'10px',fontWeight:700,color: editing.tem_nfc?'#a855f7':'var(--t3)',textTransform:'uppercase',letterSpacing:'1px'}}>
+            <input type="checkbox" checked={!!editing.tem_nfc}
+              onChange={e=>setEditing((x:any)=>({...x, tem_nfc:e.target.checked}))}
+              style={{width:'15px',height:'15px',accentColor:'#a855f7',cursor:'pointer'}} />
+            🧾 Lançar NF Complementar
+          </label>
+          {editing.tem_nfc && (
+            <div style={{marginTop:'8px'}}>
+              <div className="grid grid-cols-2 gap-x-3">
+                <Input label="Nº NF Complementar" value={editing.nfc_numero||''} onChange={(v:string)=>setEditing((e:any)=>({...e, nfc_numero:v}))} placeholder="Ex: 1234" />
+                <Input label="Tonelada (compl.)" type="number" value={editing.nfc_tonelada||''} onChange={(v:string)=>{
+                  const vu=num(editing.nfc_unit); const t=parseFloat(v)||0
+                  setEditing((e:any)=>({...e, nfc_tonelada:v, nfc_total: t>0&&vu>0?(t*vu).toFixed(2):e.nfc_total}))
+                }} placeholder="0.000" />
+              </div>
+              <div className="grid grid-cols-2 gap-x-3">
+                <Input label="Valor unitário (compl.)" type="number" value={editing.nfc_unit||''} onChange={(v:string)=>{
+                  const t=num(editing.nfc_tonelada); const vu=parseFloat(v)||0
+                  setEditing((e:any)=>({...e, nfc_unit:v, nfc_total: t>0&&vu>0?(t*vu).toFixed(2):e.nfc_total}))
+                }} placeholder="0.00" />
+                <Input label="Valor total (compl.)" type="number" value={editing.nfc_total||''} onChange={(v:string)=>setEditing((e:any)=>({...e, nfc_total:v}))} placeholder="0.00" />
+              </div>
+            </div>
+          )}
         </div>
 
         {motoristas.length > 0 ? (
