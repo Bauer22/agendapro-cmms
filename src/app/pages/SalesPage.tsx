@@ -728,8 +728,7 @@ export default function SalesPage({ profile, can }: Props) {
       ;(nfcPdf||[]).forEach((n:any)=>{ (nfcPorVenda[n.sale_id] = nfcPorVenda[n.sale_id]||[]).push(n) })
       const nfcList = nfcPdf||[]
 
-      // Modo PERÍODO (simplificado): não mostra a tabela detalhada linha a linha, só os totais (cards)
-      if (rModo==='completo') {
+      // Tabela de romaneios (venda + complementar) aparece nos dois modos
       if (y > 250) { doc.addPage(); y = 20 }
       doc.setTextColor(30,58,110); doc.setFontSize(11); doc.setFont('helvetica','bold')
       doc.text('Vendas + NF Complementares', 12, y); y += 3
@@ -785,8 +784,10 @@ export default function SalesPage({ profile, can }: Props) {
       if (false) {
       }
 
+      // Tabela de motoristas só no modo completo
+      if (rModo==='completo') {
       var motMap = {}; rep.forEach(function(o){ var k = o.driver || 'Nao informado'; if(!motMap[k]) motMap[k]={cargas:0,tons:0,m3:0}; motMap[k].cargas++; motMap[k].tons += parseFloat(o.weight_tons)||0; motMap[k].m3 += parseFloat(o.volume_m3)||0; }); var motRows = Object.keys(motMap).map(function(k){ var d=motMap[k]; return [k, String(d.cargas), d.tons.toFixed(3), d.m3.toFixed(2), (d.cargas>0?(d.tons/d.cargas):0).toFixed(2)]; }).sort(function(a,b){return parseFloat(b[2])-parseFloat(a[2]);}); if(motRows.length>0){ autoTable(doc, { startY: y, head: [['Motorista','Viagens','Toneladas','m3','Media t/viagem']], body: motRows, theme:'grid', headStyles:{fillColor:[34,197,94]}, styles:{fontSize:8} }); }
-      } // fim do if (rModo==='completo') — detalhes só no modo completo
+      } // fim motoristas (só completo)
       // -- Conta Corrente + Recebimentos: SÓ quando filtrado por um parceiro (cliente) --
       if (rCli) {
       var nomeCliVen = rCli ? (clients.find(function(x){return x.id===rCli;})||{}).name : null;
