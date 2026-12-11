@@ -139,12 +139,13 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
                          .sort((a:any,b:any)=>(a.data||'').localeCompare(b.data||''))
     // pagamentos em dinheiro (frete_pagamentos)
     const pagosDin = pagamentos.filter((p:any)=>(p.transportadora_nome||'').toUpperCase().trim()===nome && noPeriodo(p.payment_date))
-      .map((p:any)=>({ data:p.payment_date, forma:p.method||'Pagamento', valor:+p.value||0, litros:0 }))
-    // abastecimentos (fuel_records) = pagamento em diesel, com litros
+      .map((p:any)=>({ data:p.payment_date, forma:p.method||'Pagamento', valor:+p.value||0, litros:0, rl:0 }))
+    // abastecimentos (fuel_records) = pagamento em diesel, com litros e R$/L
     const pagosDiesel = abastec.filter((a:any)=>a.transportadora===nome && noPeriodo(a.data))
-      .map((a:any)=>({ data:a.data, forma:`Diesel/Abastecimento${a.placa?' · '+a.placa:''}`, valor:a.valor, litros:a.litros }))
+      .map((a:any)=>({ data:a.data, forma:`Diesel/Abastecimento${a.placa?' · '+a.placa:''}`, valor:a.valor, litros:a.litros, rl: a.litros>0 ? a.valor/a.litros : 0 }))
     const pagos = [...pagosDin, ...pagosDiesel].sort((a:any,b:any)=>(a.data||'').localeCompare(b.data||''))
     const totLitros = pagosDiesel.reduce((s:number,a:any)=>s+(+a.litros||0),0)
+    const totDiesel = pagosDiesel.reduce((s:number,a:any)=>s+(+a.valor||0),0)
     const totCargas = cargas.length
     const totTons = cargas.reduce((s:number,f:any)=>s+(+f.tons||0),0)
     const totFreteViagens = cargas.reduce((s:number,f:any)=>s+(+f.total||0),0)
@@ -158,7 +159,7 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
     // Saldo GERAL real (acumulado, toda a conta) — da view
     const sv = saldos.find((s:any)=>(s.transportadora||'').toUpperCase().trim()===nome)
     const saldoGeral = sv ? +sv.saldo : (totFrete - totPago)
-    return { nome, cargas, pagos, totCargas, totTons, totFreteViagens, temGuia, totGuia, totFrete, totPago, totLitros, saldoPeriodo, saldoGeral, modo: relModo }
+    return { nome, cargas, pagos, totCargas, totTons, totFreteViagens, temGuia, totGuia, totFrete, totPago, totLitros, totDiesel, saldoPeriodo, saldoGeral, modo: relModo }
   }
 
   function imprimirRelatorio() {
@@ -173,7 +174,7 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
       const guia = r.temGuia ? GUIA_FRETEIRO : 0
       return `<tr><td style="${td2}">${fmtD(f.data)}</td><td style="${td2}">${esc(f.nf||'—')}</td><td style="${td2}">${esc(f.ref)}</td><td style="${td2};text-align:right">${(+f.tons).toLocaleString('pt-BR',{minimumFractionDigits:2})}</td><td style="${td2};text-align:right">${money(f.frete_ton)}</td><td style="${td2};text-align:right">${money(f.total)}</td><td style="${td2};text-align:right">${guia?money(guia):'—'}</td><td style="${td2};text-align:right;font-weight:bold">${money((+f.total||0)+guia)}</td></tr>`
     }).join('')
-    const linhasPagos = r.pagos.map((p:any)=>`<tr><td style="${td2}">${fmtD(p.data)}</td><td style="${td2}">${esc(p.forma||'—')}</td><td style="${td2};text-align:right">${p.litros>0?p.litros.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' L':'—'}</td><td style="${td2};text-align:right">${money(p.valor)}</td></tr>`).join('')
+    const linhasPagos = r.pagos.map((p:any)=>`<tr><td style="${td2}">${fmtD(p.data)}</td><td style="${td2}">${esc(p.forma||'—')}</td><td style="${td2};text-align:right">${p.litros>0?p.litros.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' L':'—'}</td><td style="${td2};text-align:right">${p.rl>0?money(p.rl):'—'}</td><td style="${td2};text-align:right">${money(p.valor)}</td></tr>`).join('')
     const html = `<html><head><title>Relatório de Frete</title></head><body style="font-family:Arial,sans-serif;max-width:800px;margin:20px auto;color:#111">
       <div style="background:#060d1a;color:#fff;padding:16px;border-radius:8px 8px 0 0">
         <h2 style="margin:0;color:#f97316">Relatório de Frete — ${esc(r.nome)}</h2>
@@ -194,7 +195,7 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
       <table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Data</th><th style="${th}">NF</th><th style="${th}">Referência</th><th style="${th};text-align:right">Ton</th><th style="${th};text-align:right">R$/t</th><th style="${th};text-align:right">Frete</th><th style="${th};text-align:right">Guia</th><th style="${th};text-align:right">Total</th></tr></thead>
       <tbody>${linhasCargas}<tr><td colspan="5" style="${td2};font-weight:bold;text-align:right">Subtotais</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totFreteViagens)}</td><td style="${td2};text-align:right;font-weight:bold">${r.temGuia?money(r.totGuia):'—'}</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totFrete)}</td></tr>
       <tr><td colspan="6" style="${td2};font-weight:bold;text-align:right;background:#f0f0f0">TOTAL DEVIDO</td><td style="${td2};text-align:right;font-weight:bold;background:#f0f0f0">${money(r.totFrete)}</td></tr></tbody></table>
-      ${r.pagos.length? `<h3 style="margin-top:24px;color:#1e8449">Pagamentos (${r.pagos.length})</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Data</th><th style="${th}">Forma</th><th style="${th};text-align:right">Litros</th><th style="${th};text-align:right">Valor</th></tr></thead><tbody>${linhasPagos}<tr><td colspan="2" style="${td2};font-weight:bold;text-align:right">TOTAL PAGO</td><td style="${td2};text-align:right;font-weight:bold">${r.totLitros>0?r.totLitros.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' L':''}</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totPago)}</td></tr></tbody></table>`:''}
+      ${r.pagos.length? `<h3 style="margin-top:24px;color:#1e8449">Pagamentos (${r.pagos.length})</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Data</th><th style="${th}">Forma</th><th style="${th};text-align:right">Litros</th><th style="${th};text-align:right">R$/L</th><th style="${th};text-align:right">Valor</th></tr></thead><tbody>${linhasPagos}<tr><td colspan="2" style="${td2};font-weight:bold;text-align:right">TOTAL PAGO</td><td style="${td2};text-align:right;font-weight:bold">${r.totLitros>0?r.totLitros.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' L':''}</td><td style="${td2};text-align:right;font-weight:bold">${r.totLitros>0?money(r.totDiesel/r.totLitros):''}</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totPago)}</td></tr></tbody></table>`:''}
     </body></html>`
     const w = window.open('', '_blank')
     if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(()=>w.print(), 300) }
@@ -301,9 +302,9 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
                 {r.pagos.length>0 && (<>
                   <div style={{fontSize:'11px',fontWeight:700,color:'var(--gn)',margin:'12px 0 4px'}}>Pagamentos</div>
                   <table style={{width:'100%',borderCollapse:'collapse',fontSize:'10px'}}>
-                    <thead><tr style={{background:'var(--s2)'}}><th style={{padding:'4px 6px',textAlign:'left',color:'var(--t2)'}}>Data</th><th style={{padding:'4px 6px',textAlign:'left',color:'var(--t2)'}}>Forma</th><th style={{padding:'4px 6px',textAlign:'right',color:'var(--t2)'}}>Litros</th><th style={{padding:'4px 6px',textAlign:'right',color:'var(--t2)'}}>Valor</th></tr></thead>
-                    <tbody>{r.pagos.map((p:any,i:number)=>(<tr key={i} style={{borderBottom:'1px solid var(--bd)'}}><td style={{padding:'4px 6px',color:'var(--t1)'}}>{fmtD(p.data)}</td><td style={{padding:'4px 6px',color:'var(--t3)'}}>{p.forma||'—'}</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--t3)'}}>{p.litros>0?`${p.litros.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} L`:'—'}</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--gn)'}}>{money(p.valor)}</td></tr>))}
-                    <tr style={{borderTop:'2px solid var(--bd)',fontWeight:700}}><td style={{padding:'4px 6px',color:'var(--t2)'}} colSpan={2}>TOTAL PAGO</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--t3)'}}>{r.totLitros>0?`${r.totLitros.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} L`:''}</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--gn)'}}>{money(r.totPago)}</td></tr></tbody>
+                    <thead><tr style={{background:'var(--s2)'}}><th style={{padding:'4px 6px',textAlign:'left',color:'var(--t2)'}}>Data</th><th style={{padding:'4px 6px',textAlign:'left',color:'var(--t2)'}}>Forma</th><th style={{padding:'4px 6px',textAlign:'right',color:'var(--t2)'}}>Litros</th><th style={{padding:'4px 6px',textAlign:'right',color:'var(--t2)'}}>R$/L</th><th style={{padding:'4px 6px',textAlign:'right',color:'var(--t2)'}}>Valor</th></tr></thead>
+                    <tbody>{r.pagos.map((p:any,i:number)=>(<tr key={i} style={{borderBottom:'1px solid var(--bd)'}}><td style={{padding:'4px 6px',color:'var(--t1)'}}>{fmtD(p.data)}</td><td style={{padding:'4px 6px',color:'var(--t3)'}}>{p.forma||'—'}</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--t3)'}}>{p.litros>0?`${p.litros.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} L`:'—'}</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--t3)'}}>{p.rl>0?money(p.rl):'—'}</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--gn)'}}>{money(p.valor)}</td></tr>))}
+                    <tr style={{borderTop:'2px solid var(--bd)',fontWeight:700}}><td style={{padding:'4px 6px',color:'var(--t2)'}} colSpan={2}>TOTAL PAGO</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--t3)'}}>{r.totLitros>0?`${r.totLitros.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} L`:''}</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--t3)'}}>{r.totLitros>0?money(r.totDiesel/r.totLitros):''}</td><td style={{padding:'4px 6px',textAlign:'right',color:'var(--gn)'}}>{money(r.totPago)}</td></tr></tbody>
                   </table>
                 </>)}
               </div>
