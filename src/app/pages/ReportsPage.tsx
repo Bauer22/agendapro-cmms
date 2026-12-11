@@ -364,7 +364,13 @@ export default function ReportsPage({ profile, can }: Props) {
         if (dateFrom) qFreteAvu = qFreteAvu.gte('data', dateFrom)
         if (dateTo)   qFreteAvu = qFreteAvu.lte('data', dateTo)
 
-        const [rCompras, rWood, rVendas, rSaldo, rRecebido, rPago, rAjustes, rFreteVen, rFreteMad, rFreteAvu] = await Promise.all([qCompras, qWood, qVendas, qSaldo, qRecebido, qPago, qAjustes, qFreteVen, qFreteMad, qFreteAvu])
+        // NF complementares do parceiro no período
+        let qNfc = supabase.from('nf_complementar').select('*').ilike('client_name', parceiroNome).order('data',{ascending:true})
+        if (dateFrom) qNfc = qNfc.gte('data', dateFrom)
+        if (dateTo)   qNfc = qNfc.lte('data', dateTo)
+
+        const [rCompras, rWood, rVendas, rSaldo, rRecebido, rPago, rAjustes, rFreteVen, rFreteMad, rFreteAvu, rNfc] = await Promise.all([qCompras, qWood, qVendas, qSaldo, qRecebido, qPago, qAjustes, qFreteVen, qFreteMad, qFreteAvu, qNfc])
+        const nfComplementares = rNfc.data || []
         const ajustes = rAjustes.data || []
         // compras: usa wood_entries (madeira pura) quando houver; tiquete só se não houver
         // entrada de madeira — mesma regra da v_conta_corrente corrigida.
@@ -466,6 +472,32 @@ export default function ReportsPage({ profile, can }: Props) {
             footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
             alternateRowStyles: { fillColor:[241,245,249] },
             columnStyles: { 4:{halign:'right'}, 5:{halign:'right'} },
+          })
+          y = (doc as any).lastAutoTable.finalY + 10
+        }
+
+        // ── Seção 2b: NF Complementares — vinculadas às vendas ──
+        if (nfComplementares.length > 0) {
+          if (y > 250) { doc.addPage(); y = 20 }
+          doc.setFontSize(11); doc.setTextColor(168,85,247)
+          doc.text(`NF Complementares (${nfComplementares.length})`, 12, y)
+          const totNfcT = nfComplementares.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
+          const totNfcV = nfComplementares.reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
+          autoTable(doc, {
+            startY: y+3,
+            head: [['Data','NF Compl.','Romaneio','Ton','Vlr Unit','Valor Total']],
+            body: nfComplementares.map((n:any)=>[
+              fmtD(n.data), n.nf_numero||'—', String(n.romaneio_num||'—'),
+              n.tonelada?(+n.tonelada).toFixed(2):'—',
+              n.valor_unit?('R$ '+fmtR(+n.valor_unit)):'—',
+              'R$ '+fmtR(+n.valor_total||0),
+            ]),
+            foot: [['','','TOTAL', totNfcT.toFixed(2)+' t', '', 'R$ '+fmtR(totNfcV)]],
+            styles: { fontSize:7, cellPadding:2 },
+            headStyles: { fillColor:[88,28,135], textColor:[255,255,255] },
+            footStyles: { fillColor:[88,28,135], textColor:[255,255,255], fontStyle:'bold' },
+            alternateRowStyles: { fillColor:[245,240,252] },
+            columnStyles: { 3:{halign:'right'}, 4:{halign:'right'}, 5:{halign:'right'} },
           })
           y = (doc as any).lastAutoTable.finalY + 10
         }
