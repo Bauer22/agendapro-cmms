@@ -24,6 +24,7 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
   const [detalhe, setDetalhe]     = useState<any>(null)   // transportadora selecionada para ver histórico
   const [aba, setAba]             = useState<'conta'|'relatorio'>('conta')
   const [relTransp, setRelTransp] = useState('')
+  const [relModo, setRelModo]     = useState<'periodo'|'completo'>('periodo')
   const [relCliente, setRelCliente] = useState('')   // filtro por cliente de entrega
   const [relFrom, setRelFrom]     = useState('')
   const [relTo, setRelTo]         = useState('')
@@ -152,10 +153,12 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
     const totGuia = temGuia ? GUIA_FRETEIRO * totCargas : 0
     const totFrete = totFreteViagens + totGuia   // frete + guia = total devido do período
     const totPago = pagos.reduce((s:number,p:any)=>s+(+p.valor||0),0)
-    // Saldo geral da transportadora (não só do período) — da view (já inclui guia)
+    // Saldo SÓ DO PERÍODO (isolado): fretes+guias do período − pagamentos/abastec do período
+    const saldoPeriodo = totFrete - totPago
+    // Saldo GERAL real (acumulado, toda a conta) — da view
     const sv = saldos.find((s:any)=>(s.transportadora||'').toUpperCase().trim()===nome)
     const saldoGeral = sv ? +sv.saldo : (totFrete - totPago)
-    return { nome, cargas, pagos, totCargas, totTons, totFreteViagens, temGuia, totGuia, totFrete, totPago, totLitros, saldoGeral }
+    return { nome, cargas, pagos, totCargas, totTons, totFreteViagens, temGuia, totGuia, totFrete, totPago, totLitros, saldoPeriodo, saldoGeral, modo: relModo }
   }
 
   function imprimirRelatorio() {
@@ -182,8 +185,10 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
         <tr><td style="${td2};color:#555">Frete das viagens</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totFreteViagens)}</td></tr>
         ${r.temGuia?`<tr><td style="${td2};color:#555">Guia do freteiro (${r.totCargas} × ${money(GUIA_FRETEIRO)})</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totGuia)}</td></tr>
         <tr><td style="${td2};color:#555">Total devido no período (frete + guia)</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totFrete)}</td></tr>`:''}
-        <tr><td style="${td2};color:#555">Pago no período</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totPago)}</td></tr>
-        <tr><td style="${td2};color:#555">SALDO ATUAL (conta corrente)</td><td style="${td2};text-align:right;font-weight:bold;color:#c0392b">${money(r.saldoGeral)}</td></tr>
+        <tr><td style="${td2};color:#555">Abastecimentos / pagamentos no período${r.totLitros>0?` (${r.totLitros.toLocaleString('pt-BR',{minimumFractionDigits:2})} L)`:''}</td><td style="${td2};text-align:right;font-weight:bold">${money(r.totPago)}</td></tr>
+        ${r.modo==='periodo'
+          ? `<tr><td style="${td2};color:#555;font-weight:bold">SALDO DO PERÍODO (frete + guia − abastecimentos)</td><td style="${td2};text-align:right;font-weight:bold;color:#c0392b">${money(r.saldoPeriodo)}</td></tr>`
+          : `<tr><td style="${td2};color:#555;font-weight:bold">SALDO REAL (conta corrente total)</td><td style="${td2};text-align:right;font-weight:bold;color:#c0392b">${money(r.saldoGeral)}</td></tr>`}
       </tbody></table>
       <h3 style="margin-top:24px;color:#1e3a6e">Viagens / Cargas (${r.totCargas})</h3>
       <table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Data</th><th style="${th}">NF</th><th style="${th}">Referência</th><th style="${th};text-align:right">Ton</th><th style="${th};text-align:right">R$/t</th><th style="${th};text-align:right">Frete</th><th style="${th};text-align:right">Guia</th><th style="${th};text-align:right">Total</th></tr></thead>
@@ -227,6 +232,22 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
               <div style={{fontSize:'13px',fontWeight:700,color:'var(--t1)',marginBottom:'10px'}}>📄 Relatório de Frete por Transportadora</div>
               <Select label="Transportadora" value={relTransp} onChange={(v:string)=>{setRelTransp(v);setRelCliente('')}}
                 options={[{value:'',label:'Selecione...'}, ...saldos.map((s:any)=>({value:s.transportadora,label:s.transportadora}))]} />
+
+              {/* Modo do relatório */}
+              <div style={{display:'flex',gap:'8px',margin:'10px 0'}}>
+                {([['periodo','📅 Período (simplificado)'],['completo','💰 Completo (saldo real)']] as [any,string][]).map(([m,l])=>(
+                  <button key={m} onClick={()=>setRelModo(m)}
+                    style={{flex:1,padding:'8px 12px',borderRadius:'10px',cursor:'pointer',fontSize:'12px',fontWeight:700,border:'1px solid',
+                      borderColor: relModo===m?'var(--cy)':'var(--bd)',
+                      background: relModo===m?'rgba(13,148,136,.12)':'transparent',
+                      color: relModo===m?'var(--cy)':'var(--t3)'}}>{l}</button>
+                ))}
+              </div>
+              <div style={{fontSize:'11px',color:'var(--t3)',marginBottom:'6px'}}>
+                {relModo==='periodo'
+                  ? 'Mostra só o movimento do período: fretes + guias − abastecimentos, com os totais.'
+                  : 'Mostra a conta corrente real atualizada: todos os fretes e pagamentos, com o saldo verdadeiro.'}
+              </div>
               {relTransp && (() => {
                 const nomeT = (relTransp||'').toUpperCase().trim()
                 const clientes = Array.from(new Set(
@@ -258,7 +279,14 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
                     <div><div style={{color:'var(--t3)'}}>Total devido (frete + guia)</div><div style={{fontWeight:700,color:'var(--rd)'}}>{money(r.totFrete)}</div></div>
                     <div><div style={{color:'var(--t3)'}}>Pago no período</div><div style={{fontWeight:700,color:'var(--gn)'}}>{money(r.totPago)}</div></div>
                   </>}
-                  <div style={{gridColumn:'span 2'}}><div style={{color:'var(--t3)'}}>Saldo atual (conta corrente)</div><div style={{fontWeight:700,fontSize:'14px',color:'var(--cy)'}}>{money(r.saldoGeral)}</div></div>
+                  {r.modo==='periodo' ? (
+                    <>
+                      <div><div style={{color:'var(--t3)'}}>Abastecimentos ({r.totLitros.toLocaleString('pt-BR',{minimumFractionDigits:2})} L)</div><div style={{fontWeight:700,color:'var(--gn)'}}>{money(r.totPago)}</div></div>
+                      <div><div style={{color:'var(--t3)'}}>Saldo DO PERÍODO (frete+guia − abast.)</div><div style={{fontWeight:800,fontSize:'14px',color: r.saldoPeriodo>=0?'var(--rd)':'var(--gn)'}}>{money(r.saldoPeriodo)}</div></div>
+                    </>
+                  ) : (
+                    <div style={{gridColumn:'span 2'}}><div style={{color:'var(--t3)'}}>SALDO REAL (conta corrente total)</div><div style={{fontWeight:800,fontSize:'15px',color:'var(--cy)'}}>{money(r.saldoGeral)}</div></div>
+                  )}
                 </div>
                 <div style={{fontSize:'11px',fontWeight:700,color:'var(--t2)',marginBottom:'4px'}}>Viagens / Cargas</div>
                 <div style={{overflowX:'auto'}}>
