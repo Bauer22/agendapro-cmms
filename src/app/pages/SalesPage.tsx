@@ -846,7 +846,8 @@ export default function SalesPage({ profile, can }: Props) {
 
         if (rModo==='periodo') {
           // ── MODO PERÍODO: calcula só com o movimento do período ──
-          var vendasPeriodo = rep.reduce(function(s,o){return s+(Number(o.total_value)||0);},0);
+          // Vendas = NF normal + NF complementar (soma total do romaneio)
+          var vendasPeriodo = rep.reduce(function(s,o){return s+(Number(o.total_value)||0);},0) + totComplVal;
           var recebPeriodo  = totalRecVen;
           var saldoPeriodo  = vendasPeriodo - recebPeriodo;
           autoTable(doc, {
