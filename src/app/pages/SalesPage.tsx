@@ -33,7 +33,10 @@ export default function SalesPage({ profile, can }: Props) {
   const [editing, setEditing]   = useState<any>({})
   const [newClient, setNewClient] = useState<any>({})
   const [newProduct, setNewProduct] = useState<any>({})
-  const [tab, setTab]           = useState<'open'|'all'|'relatorio'|'extrato'|'autoriz'|'folha'>('open')
+  const [tab, setTab]           = useState<'open'|'all'|'relatorio'|'extrato'|'autoriz'|'folha'|'nfcompl'>('open')
+  const [nfcompls, setNfcompls] = useState<any[]>([])
+  const [nfcModal, setNfcModal] = useState(false)
+  const [nfc, setNfc]           = useState<any>({})
   const [buscaVendas, setBuscaVendas] = useState('')
   const [saldos, setSaldos]     = useState<any[]>([])
   const [extrato, setExtrato]   = useState<any[]>([])
@@ -59,6 +62,46 @@ export default function SalesPage({ profile, can }: Props) {
     const { data } = await supabase.from('loading_authorizations')
       .select('*').order('auth_date', { ascending: false }).order('created_at', { ascending: false }).limit(200)
     setAutorizacoes(data || [])
+  }
+
+  async function loadNfcompl() {
+    const { data } = await supabase.from('nf_complementar')
+      .select('*').order('data', { ascending: false }).order('created_at', { ascending: false }).limit(300)
+    setNfcompls(data || [])
+  }
+
+  async function saveNfcompl() {
+    if (saving) return
+    if (!nfc.sale_id) { toast.error('Selecione a venda/romaneio que está complementando'); return }
+    if (!nfc.nf_numero) { toast.error('Informe o número da NF complementar'); return }
+    setSaving(true)
+    try {
+      const ton = num(nfc.tonelada)
+      const vu  = num(nfc.valor_unit)
+      const sale = orders.find((o:any)=>o.id===nfc.sale_id)
+      const { error } = await supabase.from('nf_complementar').insert({
+        company_id: profile?.company_id,
+        sale_id: nfc.sale_id,
+        romaneio_num: sale?.romaneio_num || null,
+        client_name: sale?.client_name || null,
+        nf_numero: String(nfc.nf_numero).trim(),
+        data: nfc.data || new Date().toISOString().slice(0,10),
+        tonelada: ton || null,
+        valor_unit: vu || null,
+        valor_total: ton>0&&vu>0 ? +(ton*vu).toFixed(2) : (num(nfc.valor_total)||null),
+        obs: nfc.obs || null,
+        created_by: profile?.display_name || profile?.email,
+      })
+      if (error) throw error
+      toast.success('NF complementar lançada ✅')
+      setNfcModal(false); setNfc({}); loadNfcompl()
+    } catch(e:any) { toast.error('Erro: ' + (e.message||e)) }
+    finally { setSaving(false) }
+  }
+
+  async function delNfcompl(id:string) {
+    await supabase.from('nf_complementar').delete().eq('id', id)
+    loadNfcompl()
   }
 
   async function saveAutorizacao() {
@@ -730,13 +773,13 @@ export default function SalesPage({ profile, can }: Props) {
       </div>
 
       <div className="flex gap-2 mb-3">
-        {(['open','all','relatorio','extrato','autoriz','folha'] as const).map(t => (
-          <div key={t} onClick={() => { setTab(t); if(t!=='relatorio' && t!=='extrato' && t!=='autoriz' && t!=='folha') setLoading(true); if(t==='autoriz') loadAutorizacoes() }}
+        {(['open','all','relatorio','extrato','autoriz','folha','nfcompl'] as const).map(t => (
+          <div key={t} onClick={() => { setTab(t); if(t!=='relatorio' && t!=='extrato' && t!=='autoriz' && t!=='folha' && t!=='nfcompl') setLoading(true); if(t==='autoriz') loadAutorizacoes(); if(t==='nfcompl') loadNfcompl() }}
             style={{ flex:1, textAlign:'center', padding:'7px', borderRadius:'10px', fontSize:'10px', fontWeight:700, cursor:'pointer',
               background: tab===t ? 'rgba(249,115,22,.12)' : 'var(--s1)',
               border: `1px solid ${tab===t ? 'rgba(249,115,22,.4)' : 'var(--bd)'}`,
               color: tab===t ? '#f97316' : 'var(--t2)' }}>
-            {t === 'open' ? '📋 Ativos' : t === 'all' ? '📦 Todos' : t === 'relatorio' ? '📊 Relatório' : t === 'extrato' ? '🤝 Extrato' : t === 'autoriz' ? '📝 Autorização' : '📄 Folha'}
+            {t === 'open' ? '📋 Ativos' : t === 'all' ? '📦 Todos' : t === 'relatorio' ? '📊 Relatório' : t === 'extrato' ? '🤝 Extrato' : t === 'autoriz' ? '📝 Autorização' : t === 'folha' ? '📄 Folha' : '🧾 NF Compl.'}
           </div>
         ))}
       </div>
@@ -1178,7 +1221,46 @@ export default function SalesPage({ profile, can }: Props) {
         </div>
       )}
 
-      {tab !== 'relatorio' && tab !== 'extrato' && tab !== 'folha' && (loading ? <Empty icon="⏳" text="Carregando..." /> :
+      {tab === 'nfcompl' && (
+        <div className="rounded-xl p-4" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px',flexWrap:'wrap',gap:'8px'}}>
+            <div>
+              <div style={{fontSize:'13px',fontWeight:700,color:'#a855f7'}}>🧾 Notas Fiscais Complementares</div>
+              <div style={{fontSize:'11px',color:'var(--t3)'}}>Lance uma NF complementar vinculada a uma venda.</div>
+            </div>
+            <Btn variant="primary" onClick={()=>{ setNfc({data:new Date().toISOString().slice(0,10)}); setNfcModal(true) }}>+ NF Complementar</Btn>
+          </div>
+          {nfcompls.length===0 ? (
+            <Empty icon="🧾" text="Nenhuma NF complementar lançada." />
+          ) : (
+            <div style={{overflowX:'auto'}}>
+              <table style={{width:'100%',borderCollapse:'collapse',fontSize:'11px'}}>
+                <thead><tr style={{background:'var(--s2)'}}>
+                  {['Data','NF Compl.','Romaneio','Cliente','Ton','Vlr Unit','Valor Total',''].map((h,i)=>(
+                    <th key={i} style={{padding:'6px 8px',textAlign: i>=4&&i<7?'right':'left',color:'var(--t2)',fontWeight:700}}>{h}</th>
+                  ))}
+                </tr></thead>
+                <tbody>
+                  {nfcompls.map((n:any)=>(
+                    <tr key={n.id} style={{borderBottom:'1px solid var(--bd)'}}>
+                      <td style={{padding:'6px 8px',color:'var(--t1)'}}>{n.data?new Date(n.data+'T00:00:00').toLocaleDateString('pt-BR'):'—'}</td>
+                      <td style={{padding:'6px 8px',color:'#a855f7',fontWeight:700}}>{n.nf_numero}</td>
+                      <td style={{padding:'6px 8px',color:'var(--t3)'}}>{n.romaneio_num||'—'}</td>
+                      <td style={{padding:'6px 8px',color:'var(--t1)'}}>{n.client_name||'—'}</td>
+                      <td style={{padding:'6px 8px',textAlign:'right',color:'var(--t1)'}}>{n.tonelada?Number(n.tonelada).toFixed(2):'—'}</td>
+                      <td style={{padding:'6px 8px',textAlign:'right',color:'var(--t1)'}}>{n.valor_unit?'R$ '+Number(n.valor_unit).toLocaleString('pt-BR',{minimumFractionDigits:2}):'—'}</td>
+                      <td style={{padding:'6px 8px',textAlign:'right',color:'var(--gn)',fontWeight:700}}>{n.valor_total?'R$ '+Number(n.valor_total).toLocaleString('pt-BR',{minimumFractionDigits:2}):'—'}</td>
+                      <td style={{padding:'6px 8px',textAlign:'right'}}><button onClick={()=>delNfcompl(n.id)} style={{border:'none',background:'none',cursor:'pointer',fontSize:'14px',color:'#ef4444'}}>🗑️</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab !== 'relatorio' && tab !== 'extrato' && tab !== 'folha' && tab !== 'nfcompl' && (loading ? <Empty icon="⏳" text="Carregando..." /> :
        orders.length === 0 ? <Empty icon="🛒" text="Nenhum romaneio encontrado." /> : (() => {
         const termo = buscaVendas.trim().toLowerCase()
         const ordersFiltrados = !termo ? orders : orders.filter((o:any) => {
@@ -1269,6 +1351,37 @@ export default function SalesPage({ profile, can }: Props) {
             ))}
           </div>
         )}
+      </Modal>
+
+      {/* NF Complementar */}
+      <Modal open={nfcModal} onClose={()=>setNfcModal(false)} title="🧾 Nova NF Complementar">
+        <div className="flex flex-col gap-3">
+          <Select label="Venda / Romaneio que está complementando *" value={nfc.sale_id||''}
+            onChange={(v:string)=>setNfc((e:any)=>({...e, sale_id:v}))}
+            options={[{value:'',label:'Selecione a venda...'}, ...orders
+              .filter((o:any)=>o.status==='active')
+              .map((o:any)=>({ value:o.id, label:`Romaneio ${o.romaneio_num||'—'} · ${o.client_name||''} · ${o.invoice?('NF '+o.invoice):'s/ NF'} · ${o.sale_date?new Date(o.sale_date+'T00:00:00').toLocaleDateString('pt-BR'):''}` }))]} />
+          <div className="grid grid-cols-2 gap-x-3">
+            <Input label="Nº NF Complementar *" value={nfc.nf_numero||''} onChange={(v:string)=>setNfc((e:any)=>({...e, nf_numero:v}))} placeholder="Ex: 1234" />
+            <Input label="Data *" type="date" value={nfc.data||''} onChange={(v:string)=>setNfc((e:any)=>({...e, data:v}))} />
+          </div>
+          <div className="grid grid-cols-2 gap-x-3">
+            <Input label="Tonelada" type="number" value={nfc.tonelada||''} onChange={(v:string)=>{
+              const vu=num(nfc.valor_unit); const t=parseFloat(v)||0
+              setNfc((e:any)=>({...e, tonelada:v, valor_total: t>0&&vu>0?(t*vu).toFixed(2):e.valor_total}))
+            }} placeholder="0.000" />
+            <Input label="Valor unitário R$" type="number" value={nfc.valor_unit||''} onChange={(v:string)=>{
+              const t=num(nfc.tonelada); const vu=parseFloat(v)||0
+              setNfc((e:any)=>({...e, valor_unit:v, valor_total: t>0&&vu>0?(t*vu).toFixed(2):e.valor_total}))
+            }} placeholder="0.00" />
+          </div>
+          <Input label="Valor total R$ (calculado)" type="number" value={nfc.valor_total||''} onChange={(v:string)=>setNfc((e:any)=>({...e, valor_total:v}))} placeholder="0.00" />
+          <Input label="Observação" value={nfc.obs||''} onChange={(v:string)=>setNfc((e:any)=>({...e, obs:v}))} placeholder="Opcional" />
+          <div className="flex justify-end gap-2">
+            <Btn onClick={()=>setNfcModal(false)}>Cancelar</Btn>
+            <Btn variant="primary" onClick={saveNfcompl} disabled={saving}>{saving?'Salvando…':'💾 Lançar NF Complementar'}</Btn>
+          </div>
+        </div>
       </Modal>
 
       {/* Novo Romaneio */}
