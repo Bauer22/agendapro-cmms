@@ -354,7 +354,7 @@ export default function ReportsPage({ profile, can }: Props) {
         if (dateTo)   qAjustes = qAjustes.lte('adj_date', dateTo)
 
         // ── Fretes onde ESTE parceiro é a transportadora (vendas/madeira/avulsos) ──
-        let qFreteVen = supabase.from('sales_orders').select('sale_date,client_name,frete_total,weight_tons').ilike('transportadora_nome', parceiroNome).eq('status','active').gt('frete_total',0)
+        let qFreteVen = supabase.from('sales_orders').select('sale_date,client_name,frete_total,weight_tons,invoice').ilike('transportadora_nome', parceiroNome).eq('status','active').gt('frete_total',0)
         if (dateFrom) qFreteVen = qFreteVen.gte('sale_date', dateFrom)
         if (dateTo)   qFreteVen = qFreteVen.lte('sale_date', dateTo)
         let qFreteMad = supabase.from('wood_entries').select('data_entrada,wood_class,frete_total,weight_tons').ilike('transportadora_nome', parceiroNome).gt('frete_total',0)
@@ -453,19 +453,19 @@ export default function ReportsPage({ profile, can }: Props) {
           const mediaVendaTon = totVendaT>0 ? totVendaV/totVendaT : 0   // R$/t médio ponderado
           autoTable(doc, {
             startY: y+3,
-            head: [['Data','Produto','Peso (t)','Valor','R$/t','Motorista','Placa']],
+            head: [['Data','NF','Produto','Peso (t)','Valor','R$/t','Motorista','Placa']],
             body: vendas.map((v:any)=>{
               const ton = +v.weight_tons||0
               const val = +v.total_value||0
-              return [fmtD(v.sale_date), v.product_name||'—', ton.toFixed(2), `R$ ${fmtR(val)}`,
+              return [fmtD(v.sale_date), v.invoice||v.nota||'—', v.product_name||'—', ton.toFixed(2), `R$ ${fmtR(val)}`,
                 ton>0 ? 'R$ '+fmtR(val/ton) : '—', v.driver||'—', v.plate||'—']
             }),
-            foot: [['','TOTAL', totVendaT.toFixed(2)+' t', 'R$ '+fmtR(totVendaV), totVendaT>0?'R$ '+fmtR(mediaVendaTon):'—', '', '']],
+            foot: [['','','TOTAL', totVendaT.toFixed(2)+' t', 'R$ '+fmtR(totVendaV), totVendaT>0?'R$ '+fmtR(mediaVendaTon):'—', '', '']],
             styles: { fontSize:7, cellPadding:2 },
             headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
             footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
             alternateRowStyles: { fillColor:[241,245,249] },
-            columnStyles: { 3:{halign:'right'}, 4:{halign:'right'} },
+            columnStyles: { 4:{halign:'right'}, 5:{halign:'right'} },
           })
           y = (doc as any).lastAutoTable.finalY + 10
         }
@@ -545,10 +545,10 @@ export default function ReportsPage({ profile, can }: Props) {
         }
 
         // ── Seção: Fretes do Parceiro (como transportadora) ──
-        const fretes: {data:string; cliente:string; valor:number; ton:number}[] = []
-        ;(rFreteVen.data||[]).forEach((f:any)=> fretes.push({ data:f.sale_date, cliente:f.client_name||'-', valor:+f.frete_total||0, ton:+f.weight_tons||0 }))
-        ;(rFreteMad.data||[]).forEach((f:any)=> fretes.push({ data:f.data_entrada, cliente:(f.wood_class?('MADEIRA '+f.wood_class):'MADEIRA'), valor:+f.frete_total||0, ton:+f.weight_tons||0 }))
-        ;(rFreteAvu.data||[]).forEach((f:any)=> fretes.push({ data:f.data, cliente:f.descricao||'FRETE AVULSO', valor:+f.frete_total||0, ton:+f.weight_tons||0 }))
+        const fretes: {data:string; cliente:string; valor:number; ton:number; nf:string}[] = []
+        ;(rFreteVen.data||[]).forEach((f:any)=> fretes.push({ data:f.sale_date, cliente:f.client_name||'-', valor:+f.frete_total||0, ton:+f.weight_tons||0, nf:f.invoice||'—' }))
+        ;(rFreteMad.data||[]).forEach((f:any)=> fretes.push({ data:f.data_entrada, cliente:(f.wood_class?('MADEIRA '+f.wood_class):'MADEIRA'), valor:+f.frete_total||0, ton:+f.weight_tons||0, nf:f.invoice||f.nota||'—' }))
+        ;(rFreteAvu.data||[]).forEach((f:any)=> fretes.push({ data:f.data, cliente:f.descricao||'FRETE AVULSO', valor:+f.frete_total||0, ton:+f.weight_tons||0, nf:f.invoice||f.nota||'—' }))
         fretes.sort((a,b)=> (a.data||'').localeCompare(b.data||''))
         if (fretes.length > 0) {
           if (y > 240) { doc.addPage(); y = 20 }
@@ -559,20 +559,21 @@ export default function ReportsPage({ profile, can }: Props) {
           const mediaFreteTon = totFreteTon>0 ? totFreteVal/totFreteTon : 0   // R$/t médio (ponderado)
           autoTable(doc, {
             startY: y + 3,
-            head: [['Data','Cliente','Valor Frete','Tonelada','R$/t']],
+            head: [['Data','NF','Cliente','Valor Frete','Tonelada','R$/t']],
             body: fretes.map(f => [
               f.data ? new Date(f.data+'T00:00:00').toLocaleDateString('pt-BR') : '-',
+              f.nf||'—',
               f.cliente,
               'R$ ' + f.valor.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),
               f.ton.toFixed(2) + ' t',
               f.ton>0 ? 'R$ ' + (f.valor/f.ton).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—',
             ]),
-            foot: [['TOTAL','','R$ ' + totFreteVal.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), totFreteTon.toFixed(2)+' t', 'R$ '+mediaFreteTon.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})]],
+            foot: [['TOTAL','','','R$ ' + totFreteVal.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), totFreteTon.toFixed(2)+' t', 'R$ '+mediaFreteTon.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})]],
             styles: { fontSize:7, cellPadding:2 },
             headStyles: { fillColor:[245,158,11], textColor:[255,255,255] },
             footStyles: { fillColor:[245,158,11], textColor:[255,255,255], fontStyle:'bold' },
             alternateRowStyles: { fillColor:[241,245,249] },
-            columnStyles: { 2:{halign:'right'}, 3:{halign:'right'}, 4:{halign:'right'} },
+            columnStyles: { 3:{halign:'right'}, 4:{halign:'right'}, 5:{halign:'right'} },
           })
           y = (doc as any).lastAutoTable.finalY + 10
         }
