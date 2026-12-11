@@ -505,7 +505,8 @@ export default function SalesPage({ profile, can }: Props) {
       transportadora_id:   (editing.transportadora_id && editing.transportadora_id!=='__OUTRO__') ? editing.transportadora_id : null,
       transportadora_nome: editing.transportadora_nome || (transportadoras.find((t:any)=>t.id===editing.transportadora_id)?.name) || null,
       frete_ton:    editing.frete_ton ? num(editing.frete_ton) : null,
-      frete_total:  editing.frete_ton ? (num(editing.frete_ton) * num(editing.weight_tons)) : null,
+      // Frete sobre a tonelada TOTAL (venda + complementar), pois o freteiro leva pelo peso real
+      frete_total:  editing.frete_ton ? +(num(editing.frete_ton) * (num(editing.weight_tons) + (editing.tem_nfc ? num(editing.nfc_tonelada) : 0))).toFixed(2) : null,
       company_id:   profile?.company_id || null,   // isolamento multi-tenant
       created_by:   profile?.display_name || '',
       created_by_id: profile?.id || null,
@@ -1633,9 +1634,16 @@ export default function SalesPage({ profile, can }: Props) {
           )}
           <Input label="Frete R$ / tonelada" value={editing.frete_ton} onChange={(v:string) => setEditing((e:any) => ({...e, frete_ton:v}))} type="number" placeholder="0.00" />
         </div>
-        {editing.frete_ton && editing.weight_tons && (
-          <div style={{fontSize:'10px',color:'var(--t3)',marginBottom:'8px'}}>Frete total: R$ {(num(editing.frete_ton)*num(editing.weight_tons)).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
-        )}
+        {editing.frete_ton && editing.weight_tons && (() => {
+          const tonCompl = editing.tem_nfc ? num(editing.nfc_tonelada) : 0
+          const tonTotal = num(editing.weight_tons) + tonCompl
+          return (
+            <div style={{fontSize:'10px',color:'var(--t3)',marginBottom:'8px'}}>
+              Frete total: R$ {(num(editing.frete_ton)*tonTotal).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}
+              {tonCompl>0 && <span style={{color:'#a855f7'}}> · inclui {tonCompl.toFixed(2)}t da complementar ({tonTotal.toFixed(2)}t total)</span>}
+            </div>
+          )
+        })()}
         <Textarea label="Observações" value={editing.notes} onChange={(v:string) => setEditing((e:any) => ({...e, notes:v}))} rows={2} placeholder="Opcional..." />
       </Modal>
 
