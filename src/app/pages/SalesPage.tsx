@@ -68,7 +68,7 @@ export default function SalesPage({ profile, can }: Props) {
     // carrega a NF complementar vinculada (se houver) para edição
     const { data } = await supabase.from('nf_complementar').select('*').eq('sale_id', o.id).limit(1).maybeSingle()
     if (data) {
-      setEditing({ ...o, tem_nfc:true, nfc_numero:data.nf_numero, nfc_tonelada:data.tonelada!=null?String(data.tonelada):'',
+      setEditing({ ...o, tem_nfc:true, nfc_numero:data.nf_numero, nfc_data:data.data||'', nfc_tonelada:data.tonelada!=null?String(data.tonelada):'',
         nfc_unit:data.valor_unit!=null?String(data.valor_unit):'', nfc_total:data.valor_total!=null?String(data.valor_total):'' })
     } else {
       setEditing({ ...o, tem_nfc:false })
@@ -530,7 +530,7 @@ export default function SalesPage({ profile, can }: Props) {
           romaneio_num: savedOrder?.romaneio_num || editing.romaneio_num || null,
           client_name: obj.client_name || null,
           nf_numero: String(editing.nfc_numero).trim(),
-          data: obj.sale_date || new Date().toISOString().slice(0,10),
+          data: editing.nfc_data || obj.sale_date || new Date().toISOString().slice(0,10),
           tonelada: t || null,
           valor_unit: vu || null,
           valor_total: t>0&&vu>0 ? +(t*vu).toFixed(2) : (num(editing.nfc_total)||null),
@@ -1513,10 +1513,14 @@ export default function SalesPage({ profile, can }: Props) {
             <div style={{marginTop:'8px'}}>
               <div className="grid grid-cols-2 gap-x-3">
                 <Input label="Nº NF Complementar" value={editing.nfc_numero||''} onChange={(v:string)=>setEditing((e:any)=>({...e, nfc_numero:v}))} placeholder="Ex: 1234" />
+                <Input label="Data da NF Compl." type="date" value={editing.nfc_data||''} onChange={(v:string)=>setEditing((e:any)=>({...e, nfc_data:v}))} />
+              </div>
+              <div className="grid grid-cols-2 gap-x-3">
                 <Input label="Tonelada (compl.)" type="number" value={editing.nfc_tonelada||''} onChange={(v:string)=>{
                   const vu=num(editing.nfc_unit); const t=parseFloat(v)||0
                   setEditing((e:any)=>({...e, nfc_tonelada:v, nfc_total: t>0&&vu>0?(t*vu).toFixed(2):e.nfc_total}))
                 }} placeholder="0.000" />
+                <div />
               </div>
               <div className="grid grid-cols-2 gap-x-3">
                 <Input label="Valor unitário (compl.)" type="number" value={editing.nfc_unit||''} onChange={(v:string)=>{
