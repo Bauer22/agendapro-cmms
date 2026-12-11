@@ -1674,17 +1674,15 @@ export default function SalesPage({ profile, can }: Props) {
               </div>
               <div className="grid grid-cols-2 gap-x-3">
                 <Input label="Tonelada (compl.)" type="number" value={editing.nfc_tonelada||''} onChange={(v:string)=>{
-                  const vu=num(editing.nfc_unit); const t=parseFloat(v)||0
-                  setEditing((e:any)=>({...e, nfc_tonelada:v, nfc_total: t>0&&vu>0?(t*vu).toFixed(2):e.nfc_total}))
+                  setEditing((e:any)=>{ const t=num(v), vu=num(e.nfc_unit); return {...e, nfc_tonelada:v, nfc_total: (t>0&&vu>0)?(t*vu).toFixed(2):''} })
                 }} placeholder="0.000" />
                 <div />
               </div>
               <div className="grid grid-cols-2 gap-x-3">
                 <Input label="Valor unitário (compl.)" type="number" value={editing.nfc_unit||''} onChange={(v:string)=>{
-                  const t=num(editing.nfc_tonelada); const vu=parseFloat(v)||0
-                  setEditing((e:any)=>({...e, nfc_unit:v, nfc_total: t>0&&vu>0?(t*vu).toFixed(2):e.nfc_total}))
+                  setEditing((e:any)=>{ const vu=num(v), t=num(e.nfc_tonelada); return {...e, nfc_unit:v, nfc_total: (t>0&&vu>0)?(t*vu).toFixed(2):''} })
                 }} placeholder="0.00" />
-                <Input label="Valor total (compl.)" type="number" value={editing.nfc_total||''} onChange={(v:string)=>setEditing((e:any)=>({...e, nfc_total:v}))} placeholder="0.00" />
+                <Input label="Valor total (compl.) = ton × unit" type="number" value={editing.nfc_total||''} readOnly placeholder="calculado" />
               </div>
             </div>
           )}
