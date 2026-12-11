@@ -49,6 +49,7 @@ export default function SalesPage({ profile, can }: Props) {
   const [verExtrato, setVerExtrato] = useState<string|null>(null)
   const [rFrom, setRFrom] = useState(''); const [rTo, setRTo] = useState('')
   const [rCli, setRCli] = useState(''); const [rProd, setRProd] = useState('')
+  const [rModo, setRModo] = useState<'periodo'|'completo'>('periodo')
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
   const { confirm, dialog }     = useConfirm()
@@ -672,6 +673,7 @@ export default function SalesPage({ profile, can }: Props) {
       doc.setTextColor(148,163,184); doc.setFontSize(8); doc.setFont('helvetica','normal')
       let fi = ''
       if (rFrom||rTo) fi += `Período: ${rFrom?fmtD(rFrom):'início'} a ${rTo?fmtD(rTo):'hoje'} | `
+      fi += `Modo: ${rModo==='periodo'?'Período (simplificado)':'Conta corrente real'} | `
       if (rCli) fi += `Cliente: ${clients.find(x=>x.id===rCli)?.name||''} | `
       if (rProd) fi += `Produto: ${products.find(x=>x.id===rProd)?.name||''}`
       doc.text(fi || `Gerado em ${new Date().toLocaleDateString('pt-BR')}`, 12, 18)
@@ -701,38 +703,48 @@ export default function SalesPage({ profile, can }: Props) {
       doc.setTextColor(30,58,110); doc.setFontSize(11); doc.setFont('helvetica','bold')
       doc.text('Vendas + NF Complementares', 12, y); y += 3
 
-      // totais somando venda + complementar
+      // UMA linha por romaneio, com venda + complementar somada
       let totTonGeral = 0, totValGeral = 0
       const linhas:any[] = []
-      const tiposLinha:string[] = []   // 'venda' | 'compl' para colorir
       ;[...rep].sort((a,b)=>(a.sale_date||'').localeCompare(b.sale_date||'')).forEach((o:any)=>{
-        const vol = parseFloat(o.volume_m3)||0, tot = parseFloat(o.total_value)||0
+        const tot = parseFloat(o.total_value)||0
         const ton = parseFloat(o.weight_tons)||0
-        const unit = (o.unit_price!=null && o.unit_price!=='') ? (parseFloat(o.unit_price)||0) : (vol>0 ? tot/vol : 0)
-        totTonGeral += ton; totValGeral += tot
-        linhas.push([ String(o.romaneio_num||''), 'NF '+(o.invoice||'—'), fmtD(o.sale_date), o.client_name||'—', o.product_name||'—',
-          ton?ton.toFixed(2):'—', unit>0?money(unit):'—', tot>0?money(tot):'—' ])
-        tiposLinha.push('venda')
-        // complementares daquele romaneio, logo abaixo
-        ;(nfcPorVenda[o.id]||[]).forEach((n:any)=>{
-          const tc=+n.tonelada||0, vc=+n.valor_total||0
-          totTonGeral += tc; totValGeral += vc
-          linhas.push([ '↳ compl.', 'NF '+(n.nf_numero||'—'), fmtD(n.data), 'Complementar NF '+(o.invoice||'—'), o.product_name||'—',
-            tc?tc.toFixed(2):'—', n.valor_unit?money(+n.valor_unit):'—', money(vc) ])
-          tiposLinha.push('compl')
-        })
+        // soma das complementares deste romaneio
+        const compls = nfcPorVenda[o.id]||[]
+        const tonCompl = compls.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
+        const valCompl = compls.reduce((s:number,n:any)=>s+(+n.valor_total||0),0)
+        const nfsCompl = compls.map((n:any)=>n.nf_numero).filter(Boolean).join(', ')
+        const datasCompl = compls.map((n:any)=>n.data?fmtD(n.data):'').filter(Boolean).join(', ')
+        const tonTot = ton + tonCompl
+        const valTot = tot + valCompl
+        totTonGeral += tonTot; totValGeral += valTot
+        linhas.push([
+          fmtD(o.sale_date),               // Data NF
+          o.invoice||'—',                  // NF
+          ton?ton.toFixed(2):'—',          // Peso
+          tot>0?money(tot):'—',            // Valor
+          o.transportadora_nome||o.driver||'—', // Transportador
+          o.client_name||'—',              // Cliente
+          datasCompl||'—',                 // Data NF Compl
+          nfsCompl||'—',                   // NF Compl
+          tonCompl>0?tonCompl.toFixed(2):'—', // Peso Compl
+          valCompl>0?money(valCompl):'—',  // Valor Compl
+          tonTot.toFixed(2),               // Ton Total
+          money(valTot),                   // Valor Total
+        ])
       })
 
       autoTable(doc, {
         startY: y,
-        head: [['Romaneio','NF','Data','Cliente / Ref.','Produto','Ton','Vlr Unit','Valor']],
+        head: [['Data NF','NF','Peso','Valor','Transportador','Cliente','Data Compl','NF Compl','Peso Compl','Vlr Compl','Ton Total','Valor Total']],
         body: linhas,
-        foot: [['','','','','TOTAL GERAL', totTonGeral.toFixed(2)+' t', '', money(totValGeral)]],
-        theme:'grid', headStyles:{fillColor:[30,58,110]}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold'},
-        styles:{fontSize:7}, columnStyles:{5:{halign:'right'},6:{halign:'right'},7:{halign:'right'}},
+        foot: [['','','','','','','','','','TOTAL', totTonGeral.toFixed(2)+' t', money(totValGeral)]],
+        theme:'grid', headStyles:{fillColor:[30,58,110],fontSize:5.5}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold'},
+        styles:{fontSize:5.5,cellPadding:1.2}, margin:{left:8,right:8},
+        columnStyles:{2:{halign:'right'},3:{halign:'right'},8:{halign:'right'},9:{halign:'right'},10:{halign:'right'},11:{halign:'right'}},
         didParseCell: (d:any)=>{
-          if (d.section==='body' && tiposLinha[d.row.index]==='compl') {
-            d.cell.styles.fillColor = [243,232,255]   // roxo claro p/ complementar
+          // destaca as colunas da complementar (6 a 9) quando preenchidas
+          if (d.section==='body' && d.column.index>=6 && d.column.index<=9 && d.cell.raw!=='—') {
             d.cell.styles.textColor = [107,33,168]
           }
         },
@@ -797,8 +809,22 @@ export default function SalesPage({ profile, can }: Props) {
               || (Number(s.saldo_final)||0) !== 0;
         });
         doc.setFontSize(11); doc.setTextColor(0,0,0); doc.setFont('helvetica','bold');
-        doc.text('Conta Corrente por Parceiro (vendas + frete)', 12, y);
-        if (saldosCC.length > 0) {
+        doc.text(rModo==='periodo' ? 'Conta Corrente — SÓ DO PERÍODO' : 'Conta Corrente REAL (acumulada)', 12, y);
+
+        if (rModo==='periodo') {
+          // ── MODO PERÍODO: calcula só com o movimento do período ──
+          var vendasPeriodo = rep.reduce(function(s,o){return s+(Number(o.total_value)||0);},0);
+          var recebPeriodo  = totalRecVen;
+          var saldoPeriodo  = vendasPeriodo - recebPeriodo;
+          autoTable(doc, {
+            startY: y + 3,
+            head: [['Parceiro','Vendas (período)','Recebido (período)','Saldo do período']],
+            body: [[ nomeCliVen || 'Todos', money(vendasPeriodo), money(recebPeriodo), money(saldoPeriodo) ]],
+            theme:'grid', headStyles:{fillColor:[249,115,22],fontSize:7}, bodyStyles:{textColor:[20,20,20]}, styles:{fontSize:7},
+            columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}
+          });
+          y = (doc as any).lastAutoTable.finalY + 8;
+        } else if (saldosCC.length > 0) {
           var ccRows = saldosCC.map(function(s:any){
             return [
               s.parceiro || '-',
@@ -1236,6 +1262,21 @@ export default function SalesPage({ profile, can }: Props) {
               options={[{value:'',label:'Todos os clientes'}, ...clients.map(x=>({value:x.id,label:x.name}))]} />
             <Select label="Produto" value={rProd} onChange={setRProd}
               options={[{value:'',label:'Todos os produtos'}, ...products.map(x=>({value:x.id,label:x.name}))]} />
+
+            {/* Modo do relatório (igual ao frete) */}
+            <div style={{display:'flex',gap:'8px',marginTop:'4px',marginBottom:'2px'}}>
+              {([['periodo','📅 Período (simplificado)'],['completo','💰 Completo (conta corrente real)']] as [any,string][]).map(([m,l])=>(
+                <button key={m} onClick={()=>setRModo(m)}
+                  style={{flex:1,padding:'7px 10px',borderRadius:'9px',cursor:'pointer',fontSize:'11px',fontWeight:700,border:'1px solid',
+                    borderColor: rModo===m?'var(--cy)':'var(--bd)',
+                    background: rModo===m?'rgba(13,148,136,.12)':'transparent',
+                    color: rModo===m?'var(--cy)':'var(--t3)'}}>{l}</button>
+              ))}
+            </div>
+            <div style={{fontSize:'10px',color:'var(--t3)',marginBottom:'4px'}}>
+              {rModo==='periodo' ? 'Vendas e conta corrente só do período filtrado.' : 'Conta corrente real acumulada (todo o histórico), independente das datas.'}
+            </div>
+
             <div className="flex gap-2">
               {(rFrom||rTo||rCli||rProd) && <Btn onClick={()=>{setRFrom('');setRTo('');setRCli('');setRProd('')}} size="sm" variant="secondary">✕ Limpar</Btn>}
               <Btn onClick={exportPDF} size="sm" variant="primary">📄 Exportar PDF</Btn>
