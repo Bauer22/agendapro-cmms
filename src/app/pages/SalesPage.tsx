@@ -769,9 +769,14 @@ export default function SalesPage({ profile, can }: Props) {
         head: [['Data NF','NF','Peso','Valor','Transportador','Cliente','Data Compl','NF Compl','Peso Compl','Vlr Compl','Ton Total','Valor Total']],
         body: linhas,
         foot: [['','','','','','','','','','TOTAL', totTonGeral.toFixed(2)+' t', money(totValGeral)]],
-        theme:'grid', headStyles:{fillColor:[30,58,110],fontSize:5.5}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold'},
-        styles:{fontSize:5.5,cellPadding:1.2}, margin:{left:8,right:8},
-        columnStyles:{2:{halign:'right'},3:{halign:'right'},8:{halign:'right'},9:{halign:'right'},10:{halign:'right'},11:{halign:'right'}},
+        theme:'grid', headStyles:{fillColor:[30,58,110],fontSize:6.5,textColor:[255,255,255],valign:'middle',cellPadding:{top:2.5,bottom:2.5,left:1.5,right:1.5}}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold',fontSize:7.5,cellPadding:{top:3,bottom:3,left:1.5,right:1.5}},
+        styles:{fontSize:7,cellPadding:{top:2.6,bottom:2.6,left:1.5,right:1.5},valign:'middle',lineColor:[210,210,210]}, margin:{left:8,right:8},
+        alternateRowStyles:{fillColor:[244,247,252]},
+        columnStyles:{
+          0:{cellWidth:16}, 1:{cellWidth:10,halign:'center'}, 2:{cellWidth:12,halign:'right'}, 3:{cellWidth:20,halign:'right'},
+          4:{cellWidth:'auto'}, 5:{cellWidth:18}, 6:{cellWidth:16}, 7:{cellWidth:12,halign:'center'},
+          8:{cellWidth:14,halign:'right'}, 9:{cellWidth:18,halign:'right'}, 10:{cellWidth:14,halign:'right'}, 11:{cellWidth:20,halign:'right'}
+        },
         didParseCell: (d:any)=>{
           // destaca as colunas da complementar (6 a 9) quando preenchidas
           if (d.section==='body' && d.column.index>=6 && d.column.index<=9 && d.cell.raw!=='—') {
