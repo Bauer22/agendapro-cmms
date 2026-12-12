@@ -1,6 +1,8 @@
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
+
+const DIAS_HIST = 30   // dias de histórico no gráfico (role para a esquerda p/ ver anteriores)
 
 // ═══════════════════════════════════════════════════════════════
 // PainelProducaoDia — painel de produção do dia para o Dashboard.
@@ -25,7 +27,7 @@ export default function PainelProducaoDia() {
   const load = useCallback(async () => {
     setLoading(true)
     const hoje = diaISO(new Date())
-    const ini = diaISO(new Date(Date.now() - 6*86400000))  // últimos 7 dias
+    const ini = diaISO(new Date(Date.now() - (DIAS_HIST-1)*86400000))  // histórico
     const [ph, ps, pr] = await Promise.all([
       supabase.from('producao_pacotes').select('*').eq('dia',hoje).order('created_at',{ascending:true}),
       supabase.from('producao_pacotes').select('dia,volume_m3,created_at').gte('dia',ini).lte('dia',hoje),
@@ -52,7 +54,7 @@ export default function PainelProducaoDia() {
       if(p.created_at) byDia[k].times.push(new Date(p.created_at).getTime())
     })
     const dias:any[]=[]
-    for(let i=6;i>=0;i--){
+    for(let i=DIAS_HIST-1;i>=0;i--){
       const k=diaISO(new Date(Date.now()-i*86400000))
       const b=byDia[k]
       let media:number|null=null
@@ -86,27 +88,36 @@ export default function PainelProducaoDia() {
   const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean}) => {
     const max = Math.max(1, ...dados.map(valorDe))
     const alturaBarras = compacto ? 46 : 150   // px da área das barras
+    const scrollRef = useRef<HTMLDivElement|null>(null)
+    // já abre mostrando o dia de hoje (extremo direito)
+    useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollLeft = el.scrollWidth }, [dados.length])
     return (
-      <div style={{display:'flex',alignItems:'flex-end',gap:'4px',height:`${alturaBarras+48}px`,padding:'0 2px'}}>
-        {dados.map((d,i)=>{
-          const v = valorDe(d)
-          const h = v>0 ? Math.max(4, (v/max)*alturaBarras) : 0
-          const subTxt = (v>0 && sub) ? sub(d) : ''
-          return (
-            <div key={i} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%',minWidth:0}}>
-              {/* rótulos no topo — metragem em cima, renda centralizada logo abaixo */}
-              <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',textAlign:'center',lineHeight:1.15,marginBottom:'4px',height:'32px',width:'100%'}}>
-                {v>0 && <span style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{fmt(d)}</span>}
-                {subTxt && <span style={{fontSize:'8.5px',fontWeight:700,color:'#a78bfa',whiteSpace:'nowrap',marginTop:'1px'}}>{subTxt}</span>}
+      <div ref={scrollRef} style={{overflowX:'auto',overflowY:'hidden',WebkitOverflowScrolling:'touch',
+        scrollbarWidth:'thin',paddingBottom:'4px'}}>
+        <div style={{display:'flex',alignItems:'flex-end',gap:'6px',height:`${alturaBarras+48}px`,
+          padding:'0 2px', width:'max-content', minWidth:'100%'}}>
+          {dados.map((d,i)=>{
+            const v = valorDe(d)
+            const h = v>0 ? Math.max(4, (v/max)*alturaBarras) : 0
+            const subTxt = (v>0 && sub) ? sub(d) : ''
+            const hoje = i===dados.length-1
+            return (
+              <div key={i} style={{flex:'0 0 auto',width:'52px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%'}}>
+                {/* rótulos no topo — metragem em cima, renda centralizada logo abaixo */}
+                <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',textAlign:'center',lineHeight:1.15,marginBottom:'4px',height:'32px',width:'100%'}}>
+                  {v>0 && <span style={{fontSize:'11.5px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{fmt(d)}</span>}
+                  {subTxt && <span style={{fontSize:'8.5px',fontWeight:700,color:'#a78bfa',whiteSpace:'nowrap',marginTop:'1px'}}>{subTxt}</span>}
+                </div>
+                {/* barra */}
+                <div title={`${labelDia(d.dia)}: ${fmt(d)}`} style={{width:'34px',height:`${h}px`,borderRadius:'5px 5px 0 0',
+                  background:`linear-gradient(180deg,${cor},${cor}66)`, boxShadow:h>0?`0 0 10px ${cor}44`:'none',transition:'height .3s',
+                  outline: hoje?`2px solid ${cor}`:'none', outlineOffset:'1px'}}/>
+                {/* dia */}
+                <div style={{fontSize:'9.5px',color: hoje?'var(--t1)':'var(--t3)',fontWeight: hoje?700:400,marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
               </div>
-              {/* barra */}
-              <div title={fmt(d)} style={{width:'78%',maxWidth:'60px',height:`${h}px`,borderRadius:'5px 5px 0 0',
-                background:`linear-gradient(180deg,${cor},${cor}66)`, boxShadow:h>0?`0 0 10px ${cor}44`:'none',transition:'height .3s'}}/>
-              {/* dia */}
-              <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
       </div>
     )
   }
