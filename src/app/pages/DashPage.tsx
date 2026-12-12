@@ -26,16 +26,19 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   const [pTo, setPTo]       = useState('')
   const [loading, setLoad]  = useState(true)
   const [calMonth, setCalMonth] = useState(new Date())
+  const hojeISO = new Date().toISOString().slice(0,10)
 
   useEffect(() => { load() }, [period, pFrom, pTo])
   useEffect(() => { loadChkDia() }, [])
 
   async function loadChkDia() {
     const hoje = new Date().toISOString().slice(0,10)
+    const ini  = new Date(Date.now() - 29*86400000).toISOString().slice(0,10)  // últimos 30 dias
     const { data: pre } = await supabase
       .from('checklist_preenchimentos')
-      .select('id,machine_nome,operador_nome,created_at,turno,aval_status')
-      .eq('data', hoje)
+      .select('id,machine_nome,operador_nome,created_at,turno,aval_status,data')
+      .gte('data', ini).lte('data', hoje)
+      .order('data', { ascending:false })
       .order('created_at', { ascending:false })
     const lista = (pre || []) as any[]
     if (lista.length) {
@@ -295,7 +298,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
       }}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
-          <div style={{fontSize:'10.5px',fontWeight:800,color:'var(--br)',textTransform:'uppercase',letterSpacing:'1px'}}>✅ Checklists de hoje ({chkDia.length})</div>
+          <div style={{fontSize:'10.5px',fontWeight:800,color:'var(--br)',textTransform:'uppercase',letterSpacing:'1px'}}>✅ Checklists — hoje {chkDia.filter((c:any)=>c.data===hojeISO).length} · últimos 30 dias (role p/ ver anteriores)</div>
           <button onClick={loadChkDia}
             style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'9px',padding:'6px 11px',color:'var(--cy)',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>
             🔄 Atualizar
@@ -303,7 +306,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         </div>
 
         {chkDia.length===0 ? (
-          <div style={{fontSize:'12px',color:'var(--t3)',padding:'8px 2px'}}>Nenhum checklist preenchido hoje.</div>
+          <div style={{fontSize:'12px',color:'var(--t3)',padding:'8px 2px'}}>Nenhum checklist nos últimos 30 dias.</div>
         ) : (
           <div style={{display:'flex',gap:'10px',overflowX:'auto',paddingBottom:'6px'}}>
             {chkDia.map((c:any)=>{
@@ -311,13 +314,17 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               const corAval = aval==='aprovado'?'#22c55e':aval==='reprovado'?'#ef4444':aval==='ressalvas'?'#f59e0b':'#64748b'
               const lblAval = aval==='aprovado'?'Aprovado':aval==='reprovado'?'Reprovado':aval==='ressalvas'?'Ressalvas':'Sem avaliação'
               const cor = (c.n_nao||0)>0 ? '#ef4444' : '#22c55e'
+              const ehHoje = c.data === hojeISO
               return (
                 <div key={c.id} onClick={()=>onNavigate('chk_dash')} title="Ver no Painel Checklist"
                   className="rounded-2xl" style={{flex:'0 0 auto',minWidth:'190px',position:'relative',overflow:'hidden',padding:'11px 12px',cursor:'pointer',
-                    background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border:'1px solid var(--bd)',
+                    background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border: ehHoje?'1px solid var(--br)':'1px solid var(--bd)',
                     boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
                   <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:cor,boxShadow:`0 0 12px ${cor}`}} />
-                  <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",letterSpacing:'-.3px'}}>{c.machine_nome}{c.turno?` · ${c.turno}`:''}</div>
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'6px'}}>
+                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",letterSpacing:'-.3px'}}>{c.machine_nome}{c.turno?` · ${c.turno}`:''}</div>
+                    <span style={{fontSize:'8.5px',fontWeight:700,color: ehHoje?'var(--br)':'var(--t3)',whiteSpace:'nowrap',border:`1px solid ${ehHoje?'var(--br)':'var(--bd)'}`,borderRadius:'5px',padding:'1px 5px'}}>{ehHoje?'HOJE':fmtD(c.data)}</span>
+                  </div>
                   <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'2px'}}>{c.operador_nome}</div>
                   <div style={{fontSize:'9px',color:'var(--t3)',marginTop:'1px'}}>{new Date(c.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</div>
                   <div style={{display:'flex',gap:'8px',marginTop:'8px'}}>
