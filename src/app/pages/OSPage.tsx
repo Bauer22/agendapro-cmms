@@ -269,9 +269,9 @@ export default function OSPage({ profile, can }: Props) {
 
       {/* Kanban Board */}
       {loading ? <div className="text-center py-8" style={{color:'var(--t3)'}}>Carregando...</div> : (
-        <div className="flex gap-2 overflow-x-auto pb-2" style={{scrollbarWidth:'thin'}}>
+        <div className="flex gap-3 overflow-x-auto pb-2" style={{scrollbarWidth:'thin',justifyContent:'safe center'}}>
           {COLS.map(col => (
-            <div key={col.key} className="flex-shrink-0 w-56 rounded-xl p-2.5" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
+            <div key={col.key} className="flex-shrink-0 w-64 rounded-xl p-2.5" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold">
                   <div className="w-2 h-2 rounded-full" style={{background:col.dot}}/>
