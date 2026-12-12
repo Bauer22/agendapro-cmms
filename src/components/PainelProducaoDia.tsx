@@ -163,11 +163,11 @@ export default function PainelProducaoDia() {
       </div>
 
       {/* Gráfico produção semanal */}
-      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — 7 dias</div>
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 30 dias (role p/ ver anteriores)</div>
       <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" />
 
       {/* Gráfico tempo médio entre pacotes */}
-      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — 7 dias</div>
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — últimos 30 dias</div>
       <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} cor="#38bdf8" compacto />
     </div>
   )
