@@ -137,14 +137,58 @@ export default function SalesPage({ profile, can }: Props) {
       driver_id: (newAut.driver_id && newAut.driver_id !== '__OUTRO__') ? newAut.driver_id : null,
       plate: newAut.plate || null,
       operator_name: newAut.operator_name || null,
+      transportadora_id: (newAut.transportadora_id && newAut.transportadora_id!=='__OUTRO__') ? newAut.transportadora_id : null,
+      transportadora_nome: newAut.transportadora_nome || (transportadoras.find((t:any)=>t.id===newAut.transportadora_id)?.name) || null,
+      frete_ton: newAut.frete_ton ? parseFloat(String(newAut.frete_ton).replace(',','.')) : null,
       released_by: profile?.display_name || 'SISTEMA',
       notes: newAut.notes || null,
       created_by: profile?.display_name || '',
       company_id: profile?.company_id || null,
     })
+    if (error) { setSaving(false); toast.error('Erro: ' + error.message); return }
+
+    // ── Gera a venda (sales_orders) com o frete já lançado ──
+    if (newAut.gerar_venda !== false) {
+      const qtd = newAut.quantity ? parseFloat(String(newAut.quantity).replace(',','.')) : 0
+      const ehTon = (newAut.unit || 'ton') === 'ton'
+      const tons = ehTon ? qtd : 0            // frete é por tonelada
+      const freteTon = newAut.frete_ton ? parseFloat(String(newAut.frete_ton).replace(',','.')) : 0
+      const transpNome = newAut.transportadora_nome
+        || (transportadoras.find((t:any)=>t.id===newAut.transportadora_id)?.name) || null
+
+      const vendaObj:any = {
+        sale_date:    newAut.auth_date,
+        exit_time:    newAut.auth_time || null,
+        client_id:    newAut.client_id || null,
+        client_name:  newAut.client_name,
+        product_id:   newAut.product_id || null,
+        product_name: newAut.product_name,
+        weight_tons:  ehTon ? (qtd || null) : null,
+        volume_m3:    ehTon ? null : (qtd || null),
+        plate:        (newAut.plate || '').toUpperCase() || null,
+        driver:       newAut.driver_name || null,
+        status:       'active',
+        notes:        `Gerada pela Autorização de Carregamento${newAut.notes?` — ${newAut.notes}`:''}`,
+        transportadora_id:   (newAut.transportadora_id && newAut.transportadora_id!=='__OUTRO__') ? newAut.transportadora_id : null,
+        transportadora_nome: transpNome,
+        frete_ton:    freteTon || null,
+        frete_total:  (freteTon>0 && tons>0) ? +(freteTon * tons).toFixed(2) : null,
+        company_id:   profile?.company_id || null,
+        created_by:   profile?.display_name || '',
+        created_by_id: profile?.id || null,
+      }
+      const { error: vErr } = await supabase.from('sales_orders').insert(vendaObj)
+      if (vErr) {
+        setSaving(false)
+        toast.error('Autorização salva, mas falhou ao gerar a venda: ' + vErr.message)
+        setAutModal(false); setNewAut({}); loadAutorizacoes(); return
+      }
+      toast.success('Autorização + venda com frete criadas ✅')
+    } else {
+      toast.success('Autorização criada ✅')
+    }
+
     setSaving(false)
-    if (error) { toast.error('Erro: ' + error.message); return }
-    toast.success('Autorização criada ✅')
     setAutModal(false); setNewAut({}); loadAutorizacoes()
   }
 
@@ -192,6 +236,8 @@ export default function SalesPage({ profile, can }: Props) {
     <tr><td class="lbl">QUANTIDADE</td><td>${fmtQtd}</td></tr>
     <tr><td class="lbl">MOTORISTA</td><td>${esc(a.driver_name || '—')}</td></tr>
     <tr><td class="lbl">PLACA</td><td>${esc(a.plate || '—')}</td></tr>
+    ${a.transportadora_nome ? `<tr><td class="lbl">TRANSPORTADOR</td><td>${esc(a.transportadora_nome)}</td></tr>` : ''}
+    ${a.frete_ton ? `<tr><td class="lbl">FRETE (R$/t)</td><td>R$ ${(+a.frete_ton).toLocaleString('pt-BR',{minimumFractionDigits:2})}</td></tr>` : ''}
     ${a.notes ? `<tr><td class="lbl">OBSERVAÇÕES</td><td>${esc(a.notes)}</td></tr>` : ''}
   </table>
 
@@ -1279,6 +1325,34 @@ export default function SalesPage({ profile, can }: Props) {
 
             <Input label="Placa" value={newAut.plate} onChange={(v:string)=>setNewAut((e:any)=>({...e,plate:v.toUpperCase()}))} placeholder="AAA0A00" />
             <Input label="Operador" value={newAut.operator_name} onChange={(v:string)=>setNewAut((e:any)=>({...e,operator_name:v}))} placeholder="Nome do operador que vai carregar" />
+
+            {/* ── Transportador + Frete (lança junto na venda gerada) ── */}
+            <div style={{borderTop:'1px dashed var(--bd)',margin:'6px 0 8px',paddingTop:'8px'}}>
+              <label style={{display:'flex',alignItems:'center',gap:'8px',fontSize:'12px',fontWeight:700,color:'var(--t1)',cursor:'pointer',marginBottom:'8px'}}>
+                <input type="checkbox" checked={newAut.gerar_venda!==false} onChange={e=>setNewAut((x:any)=>({...x,gerar_venda:e.target.checked}))} />
+                🚚 Gerar venda automática com frete ao salvar
+              </label>
+              {newAut.gerar_venda!==false && (
+                <>
+                  {transportadoras.length > 0 ? (
+                    <Select label="Transportador" value={newAut.transportadora_id||''}
+                      onChange={(v:string)=>{
+                        if (v==='__OUTRO__') { setNewAut((e:any)=>({...e, transportadora_id:'__OUTRO__', transportadora_nome:''})); return }
+                        const t = transportadoras.find((x:any)=>x.id===v)
+                        setNewAut((e:any)=>({...e, transportadora_id:v, transportadora_nome:t?.name||''}))
+                      }}
+                      options={[{value:'',label:'Selecione...'}, ...transportadoras.map((t:any)=>({value:t.id,label:t.name})), {value:'__OUTRO__',label:'➕ Outro (digitar)'}]} />
+                  ) : (
+                    <Input label="Transportador" value={newAut.transportadora_nome} onChange={(v:string)=>setNewAut((e:any)=>({...e,transportadora_nome:v}))} placeholder="Nome do transportador" />
+                  )}
+                  {newAut.transportadora_id==='__OUTRO__' && (
+                    <Input label="Nome do transportador" value={newAut.transportadora_nome} onChange={(v:string)=>setNewAut((e:any)=>({...e,transportadora_nome:v}))} placeholder="Digite o transportador" />
+                  )}
+                  <Input label="Frete R$/tonelada" value={newAut.frete_ton} onChange={(v:string)=>setNewAut((e:any)=>({...e,frete_ton:v}))} type="number" placeholder="Ex: 70.00" />
+                  <div style={{fontSize:'9.5px',color:'var(--t3)',padding:'6px 2px'}}>A venda é criada com cliente, produto, quantidade, motorista, placa e o frete já lançado (frete = R$/ton × toneladas). O valor da mercadoria você completa depois no romaneio.</div>
+                </>
+              )}
+            </div>
 
             <div style={{fontSize:'10px',color:'var(--t3)',padding:'8px',background:'var(--s2)',borderRadius:'8px',marginBottom:'8px'}}>
               🔒 <b>Responsável pela liberação:</b> {profile?.display_name || 'Usuário atual'} (preenchido automaticamente)
