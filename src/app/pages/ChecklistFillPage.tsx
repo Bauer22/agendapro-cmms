@@ -45,10 +45,119 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const [meuRecado, setMeuRecado] = useState('')
   const [enviandoRec, setEnviandoRec] = useState(false)
   const [meusEnviados, setMeusEnviados] = useState<any[]>([])
+  const [online, setOnline] = useState(typeof navigator!=='undefined' ? navigator.onLine : true)
+  const [pendentes, setPendentes] = useState<any[]>([])
+  const [sincronizando, setSincronizando] = useState(false)
+
+  const FILA_KEY = 'checklist_offline_v1'
+  function lerFila(): any[] { try { return JSON.parse(localStorage.getItem(FILA_KEY)||'[]') } catch { return [] } }
+  function gravarFila(arr:any[]) { try { localStorage.setItem(FILA_KEY, JSON.stringify(arr)) } catch {} ; setPendentes(arr) }
 
   const isGestor = can('users') || profile?.role==='superadmin' || profile?.role==='admin' || profile?.role==='supervisor'
 
   useEffect(() => { load() }, [])
+
+  // Monitora conexão e sincroniza a fila offline quando a rede volta
+  useEffect(() => {
+    setPendentes(lerFila())
+    const goOnline = () => { setOnline(true); sincronizarPendentes() }
+    const goOffline = () => setOnline(false)
+    window.addEventListener('online', goOnline)
+    window.addEventListener('offline', goOffline)
+    // tenta sincronizar ao abrir, se houver pendentes e estiver online
+    if ((typeof navigator==='undefined' || navigator.onLine)) setTimeout(()=>sincronizarPendentes(), 1500)
+    return () => { window.removeEventListener('online', goOnline); window.removeEventListener('offline', goOffline) }
+  }, [])
+
+  // Envia UM pacote de checklist (mesma lógica do salvar online). Lança erro se falhar.
+  async function enviarPacote(pkt: any) {
+    const { maq, turno, obs, respArr, ocorr } = pkt
+    const { data: pre, error: e1 } = await supabase.from('checklist_preenchimentos').insert({
+      company_id: pkt.company_id, machine_id: maq.id, machine_nome: maq.name,
+      operador_id: pkt.operador_id, operador_nome: pkt.operador_nome,
+      data: pkt.data, turno: turno||null, obs: obs||null,
+    }).select('id').single()
+    if (e1) throw e1
+    const preId = pre!.id
+
+    if (respArr.length) {
+      const rows = respArr.map((r:any)=>{
+        const niv = r._niv
+        let proc:string|null = null
+        if (niv) {
+          if (r.nivel==='baixo'||r.nivel==='reposicao') {
+            proc = r.reposto===true ? `${r.nivel==='baixo'?'Baixo':'Reposição'} — reposto ${r.litros||'?'} L`
+                 : r.reposto===false ? `${r.nivel==='baixo'?'Baixo':'Reposição'} — NÃO reposto`
+                 : (r.nivel==='baixo'?'Baixo':'Reposição')
+          } else proc = r.nivel==='completado' ? 'Completado' : 'Normal'
+        } else if (r.status==='nao_conforme') proc = (r.procedimento||'').trim()
+        return { preenchimento_id:preId, item_id:r.item_id, item_descricao:r.item_descricao, status:r.status,
+          procedimento:proc, nivel: niv?(r.nivel||null):null,
+          litros: niv && r.litros ? parseFloat(String(r.litros).replace(',','.'))||null : null,
+          reposto: niv ? (r.reposto ?? null) : null }
+      })
+      const { error: e2 } = await supabase.from('checklist_respostas').insert(rows)
+      if (e2) throw e2
+    }
+
+    const ocValidas = (ocorr||[]).filter((o:any)=>o.descricao.trim())
+    if (ocValidas.length) {
+      const rows = ocValidas.map((o:any)=>({ company_id:pkt.company_id, preenchimento_id:preId,
+        machine_id:maq.id, machine_nome:maq.name, operador_nome:pkt.operador_nome,
+        descricao:o.descricao.trim(), avisado_quem:o.avisado_quem.trim()||null, gravidade:o.gravidade, data:pkt.data }))
+      const { error: e3 } = await supabase.from('checklist_ocorrencias').insert(rows)
+      if (e3) throw e3
+    }
+
+    // OS automáticas
+    const naoConformes = respArr.filter((r:any)=>{
+      if (r.status!=='nao_conforme') return false
+      if (r._niv) return r.reposto===false
+      return true
+    })
+    const problemas:any[] = [
+      ...naoConformes.map((r:any)=>({ titulo:`Checklist: ${r.item_descricao}`,
+        desc:`Não conformidade no checklist de ${maq.name} (operador ${pkt.operador_nome}).\n${r._niv?'Nível baixo não reposto.':'Descrição: '+((r.procedimento||'').trim()||'—')}`,
+        prioridade:'medium', resolvido: r._niv?false:(r.resolvido===true) })),
+      ...ocValidas.map((o:any)=>({ titulo:`Ocorrência: ${o.descricao.trim().slice(0,60)}`,
+        desc:`Mau funcionamento relatado em ${maq.name} (operador ${pkt.operador_nome}).\n${o.descricao.trim()}${o.avisado_quem.trim()?`\nAvisado: ${o.avisado_quem.trim()}`:''}`,
+        prioridade:o.gravidade==='alta'?'high':o.gravidade==='baixa'?'low':'medium', resolvido:false })),
+    ]
+    if (problemas.length) {
+      try {
+        const { data: ct } = await supabase.from('os_counter').select('val').single()
+        let counter = (ct?.val || 1)
+        for (const p of problemas) {
+          const base:any = { company_id:pkt.company_id, number:`OS-${String(counter).padStart(4,'0')}`,
+            title:p.titulo, description:p.desc, machine_id:maq.id, machine_name:maq.name,
+            priority:p.prioridade, type:'Corretiva', open_date:pkt.data, created_by:pkt.operador_nome }
+          if (p.resolvido) { base.status='done'; base.close_date=pkt.data; base.solution='Resolvido pelo operador no momento do checklist.' }
+          else base.status='open'
+          const { error: eos } = await supabase.from('work_orders').insert(base)
+          if (eos) { console.warn('OS auto:', eos.message); break }
+          counter++
+        }
+        await supabase.from('os_counter').upsert({ id:1, val: counter })
+      } catch (eos:any) { console.warn('Erro OS auto:', eos?.message) }
+    }
+  }
+
+  async function sincronizarPendentes() {
+    const fila = lerFila()
+    if (!fila.length || sincronizando) return
+    if (typeof navigator!=='undefined' && !navigator.onLine) return
+    setSincronizando(true)
+    const restantes:any[] = []
+    let ok = 0
+    for (const pkt of fila) {
+      try { await enviarPacote(pkt); ok++ }
+      catch (e:any) { console.warn('Falha ao sincronizar pacote:', e?.message); restantes.push(pkt) }
+    }
+    gravarFila(restantes)
+    setSincronizando(false)
+    if (ok>0) { toast.success(`${ok} checklist(s) offline enviado(s) ✅`); load() }
+    if (restantes.length>0) toast.error(`${restantes.length} ainda pendente(s) — tente novamente`)
+  }
 
   async function load() {
     setLoading(true)
@@ -251,10 +360,35 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   // procedimento obrigatório só para NC de itens normais (não-nível)
   const procFaltando = naoConf.filter(r => !isNivel(r.tipo) && (!r.procedimento.trim() || r.resolvido==null)).length
 
+  // monta o pacote serializável do checklist atual (para envio online ou fila offline)
+  function montarPacote() {
+    return {
+      _ts: Date.now(),
+      company_id: profile?.company_id,
+      operador_id: profile?.id,
+      operador_nome: profile?.display_name || profile?.email,
+      data: hoje(),
+      maq: { id: selMaq!.id, name: selMaq!.name },
+      turno, obs,
+      respArr: Object.values(resp).map((r:any)=>({ ...r, _niv: isNivel(r.tipo) })),
+      ocorr: ocorr.map(o=>({ ...o })),
+    }
+  }
+
   async function salvar() {
     if (!selMaq) return
     if (itens.length && faltam>0) { toast.error(`Faltam ${faltam} itens para responder`); return }
     if (procFaltando>0) { toast.error('Descreva a não conformidade e marque se foi resolvida'); return }
+
+    // ── OFFLINE: checklist novo (não reaberto) é guardado no aparelho e enviado depois ──
+    const semRede = (typeof navigator!=='undefined' && !navigator.onLine)
+    if (!editandoId && semRede) {
+      const fila = lerFila(); fila.push(montarPacote()); gravarFila(fila)
+      toast.success('Sem internet — checklist salvo no aparelho. Será enviado quando a rede voltar 📴')
+      setSelMaq(null)
+      return
+    }
+
     setSaving(true)
     try {
       let preId: string
@@ -405,7 +539,15 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       setSelMaq(null)
       load()
     } catch (e:any) {
-      toast.error('Erro ao salvar: ' + (e.message||e))
+      const msg = String(e?.message||e)
+      const falhaRede = /fetch|network|Failed to fetch|NetworkError|offline/i.test(msg) || (typeof navigator!=='undefined' && !navigator.onLine)
+      if (!editandoId && falhaRede) {
+        const fila = lerFila(); fila.push(montarPacote()); gravarFila(fila)
+        toast.success('Falha de conexão — checklist salvo no aparelho. Será enviado quando a rede voltar 📴')
+        setSelMaq(null)
+      } else {
+        toast.error('Erro ao salvar: ' + msg)
+      }
     } finally {
       setSaving(false)
     }
@@ -427,6 +569,25 @@ export default function ChecklistFillPage({ profile, can }: Props) {
             {loading?'⏳':'🔄'} Atualizar
           </button>
         </div>
+
+        {/* ── Status de conexão / pendentes offline ── */}
+        {(!online || pendentes.length>0) && (
+          <div style={{marginBottom:'14px',borderRadius:'12px',padding:'11px 13px',
+            border:`1px solid ${online?'#f59e0b':'#ef4444'}`, background:`${online?'#f59e0b':'#ef4444'}11`}}>
+            <div style={{fontSize:'13px',fontWeight:800,color:online?'#b45309':'#b91c1c'}}>
+              {online ? '📶 Online' : '📴 Sem internet'}
+              {pendentes.length>0 && ` · ${pendentes.length} checklist(s) aguardando envio`}
+            </div>
+            {!online && <div style={{fontSize:'11.5px',color:'var(--t3)',marginTop:'3px'}}>Você pode preencher normalmente. Os checklists ficam salvos no aparelho e são enviados sozinhos quando a internet voltar.</div>}
+            {pendentes.length>0 && (
+              <button onClick={sincronizarPendentes} disabled={!online||sincronizando}
+                style={{marginTop:'8px',border:'none',borderRadius:'9px',padding:'7px 14px',fontSize:'12px',fontWeight:800,cursor: online?'pointer':'not-allowed',
+                  background: online?'#16a34a':'#9ca3af', color:'#fff'}}>
+                {sincronizando?'Enviando…':'📤 Enviar pendentes agora'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* ── RECADOS ── */}
         {recados.length>0 && (
@@ -690,10 +851,15 @@ export default function ChecklistFillPage({ profile, can }: Props) {
           <textarea value={obs} onChange={e=>setObs(e.target.value)} placeholder="Observações gerais (opcional)" rows={2}
             style={{marginTop:'16px',width:'100%',padding:'10px 12px',borderRadius:'8px',border:'1px solid var(--bd)',background:'var(--bg2)',color:'var(--t1)',fontSize:'13px',resize:'vertical'}} />
 
+          {!online && (
+            <div style={{marginTop:'14px',fontSize:'12px',fontWeight:700,color:'#b45309',background:'#f59e0b11',border:'1px solid #f59e0b',borderRadius:'10px',padding:'9px 12px'}}>
+              📴 Sem internet — ao salvar, o checklist fica guardado no aparelho e será enviado quando a rede voltar.
+            </div>
+          )}
           <div style={{marginTop:'16px',display:'flex',justifyContent:'flex-end',gap:'10px',alignItems:'center'}}>
             {itens.length>0 && faltam>0 && <span style={{fontSize:'12px',color:'var(--t3)'}}>Faltam {faltam} itens</span>}
             <Btn variant="primary" onClick={salvar} disabled={saving}>
-              {saving ? 'Salvando…' : '💾 Salvar Checklist Diário'}
+              {saving ? 'Salvando…' : (online ? '💾 Salvar Checklist Diário' : '📴 Salvar no aparelho')}
             </Btn>
           </div>
         </>
