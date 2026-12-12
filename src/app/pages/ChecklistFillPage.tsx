@@ -40,6 +40,8 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const [jaFeito, setJaFeito]   = useState<{id:string;hora:string}[]>([])
   const [editandoId, setEditandoId] = useState<string|null>(null)   // preenchimento reaberto p/ corrigir
   const [avalRecentes, setAvalRecentes] = useState<{status:string;mensagem:string|null;por:string|null;data:string}[]>([])
+  const [recados, setRecados] = useState<any[]>([])
+  const [confirmando, setConfirmando] = useState<string|null>(null)
 
   const isGestor = can('users') || profile?.role==='superadmin' || profile?.role==='admin' || profile?.role==='supervisor'
 
@@ -47,19 +49,56 @@ export default function ChecklistFillPage({ profile, can }: Props) {
 
   async function load() {
     setLoading(true)
+    let maqs: Machine[] = []
     // Gestor vê todas; operador vê só as liberadas em operador_maquinas
     if (isGestor) {
       const { data } = await supabase.from('machines').select('*').order('name')
-      setMachines(data || [])
+      maqs = data || []
     } else {
       const { data: lib } = await supabase
         .from('operador_maquinas')
         .select('machine_id, machines(*)')
         .eq('operador_id', profile?.id)
-      const maqs = (lib || []).map((r:any)=>r.machines).filter(Boolean)
-      setMachines(maqs)
+      maqs = (lib || []).map((r:any)=>r.machines).filter(Boolean)
     }
+    setMachines(maqs)
+    await loadRecados(maqs)
     setLoading(false)
+  }
+
+  // Recados direcionados a este operador: para ele, para uma máquina dele, ou gerais
+  async function loadRecados(maqs: Machine[]) {
+    const { data: recs } = await supabase
+      .from('recados')
+      .select('*')
+      .eq('ativo', true)
+      .order('created_at', { ascending:false })
+    const idsMaq = new Set(maqs.map(m=>m.id))
+    const meus = (recs||[]).filter((r:any)=>
+      (!r.operador_id && !r.machine_id) ||          // geral
+      (r.operador_id && r.operador_id===profile?.id) ||  // para mim
+      (r.machine_id && idsMaq.has(r.machine_id))    // para uma máquina minha
+    )
+    // confirmações minhas
+    const ids = meus.map((r:any)=>r.id)
+    let conf: any[] = []
+    if (ids.length) {
+      const { data: c } = await supabase.from('recado_confirmacoes')
+        .select('recado_id').eq('operador_id', profile?.id).in('recado_id', ids)
+      conf = c||[]
+    }
+    const setConf = new Set(conf.map((c:any)=>c.recado_id))
+    setRecados(meus.map((r:any)=>({ ...r, _visto: setConf.has(r.id) })))
+  }
+
+  async function confirmarRecado(r: any) {
+    setConfirmando(r.id)
+    const { error } = await supabase.from('recado_confirmacoes').insert({
+      recado_id: r.id, operador_id: profile?.id, operador_nome: profile?.display_name || ''
+    })
+    setConfirmando(null)
+    if (error && !String(error.message).includes('duplicate')) { toast.error('Erro: '+error.message); return }
+    setRecados(rs=>rs.map(x=>x.id===r.id?{...x,_visto:true}:x))
   }
 
   async function abrir(m: Machine) {
@@ -332,6 +371,49 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       <div>
         <div style={{fontWeight:800,fontSize:'16px',color:'var(--t1)',marginBottom:'4px'}}>Checklist diário</div>
         <div style={{fontSize:'13px',color:'var(--t3)',marginBottom:'16px'}}>Selecione a máquina para preencher.</div>
+
+        {/* ── RECADOS ── */}
+        {recados.length>0 && (
+          <div style={{marginBottom:'18px'}}>
+            <div style={{fontSize:'12px',fontWeight:800,color:'var(--ac)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'8px'}}>
+              📢 Recados {recados.some(r=>!r._visto) && <span style={{background:'#ef4444',color:'#fff',borderRadius:'10px',padding:'1px 7px',fontSize:'10px',marginLeft:'6px'}}>{recados.filter(r=>!r._visto).length} novo(s)</span>}
+            </div>
+            <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+              {recados.map(r=>{
+                const alta = r.prioridade==='alta'
+                const cor = alta ? '#ef4444' : 'var(--ac)'
+                return (
+                  <div key={r.id} style={{position:'relative',overflow:'hidden',borderRadius:'12px',padding:'11px 13px',
+                    border:`1px solid ${r._visto?'var(--bd)':cor}`, background: r._visto?'var(--bg2)':`${cor}11`,
+                    opacity: r._visto?.75:1}}>
+                    <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:cor}} />
+                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'8px'}}>
+                      <div style={{minWidth:0}}>
+                        {r.titulo && <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)',marginBottom:'2px'}}>{alta?'🔴 ':''}{r.titulo}</div>}
+                        <div style={{fontSize:'13px',color:'var(--t1)',lineHeight:1.35,whiteSpace:'pre-wrap'}}>{r.texto}</div>
+                        <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'4px'}}>
+                          {r.machine_nome ? `🛠️ ${r.machine_nome}` : (r.operador_nome ? `👤 ${r.operador_nome}` : '📣 Todos')}
+                          {' · '}{r.created_by||'—'}{' · '}{new Date(r.created_at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{marginTop:'8px'}}>
+                      {r._visto ? (
+                        <span style={{fontSize:'11px',fontWeight:700,color:'#16a34a'}}>✓ Confirmado que você viu</span>
+                      ) : (
+                        <button onClick={()=>confirmarRecado(r)} disabled={confirmando===r.id}
+                          style={{border:'none',borderRadius:'8px',padding:'7px 14px',background:cor,color:'#fff',fontSize:'12px',fontWeight:800,cursor:'pointer'}}>
+                          {confirmando===r.id?'⏳':'✓ Confirmar que vi'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {machines.length===0 ? (
           <Empty icon="🔒" text="Nenhuma máquina liberada para você. Fale com o gestor." />
         ) : (
