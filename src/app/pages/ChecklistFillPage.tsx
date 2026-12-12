@@ -42,6 +42,9 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const [avalRecentes, setAvalRecentes] = useState<{status:string;mensagem:string|null;por:string|null;data:string}[]>([])
   const [recados, setRecados] = useState<any[]>([])
   const [confirmando, setConfirmando] = useState<string|null>(null)
+  const [meuRecado, setMeuRecado] = useState('')
+  const [enviandoRec, setEnviandoRec] = useState(false)
+  const [meusEnviados, setMeusEnviados] = useState<any[]>([])
 
   const isGestor = can('users') || profile?.role==='superadmin' || profile?.role==='admin' || profile?.role==='supervisor'
 
@@ -55,14 +58,30 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       const { data } = await supabase.from('machines').select('*').order('name')
       maqs = data || []
     } else {
+      // 1) ids liberados para este operador
       const { data: lib } = await supabase
         .from('operador_maquinas')
         .select('machine_id, machines(*)')
         .eq('operador_id', profile?.id)
+      // 2) tenta pelo join; se o join vier vazio (RLS de machines), busca as máquinas direto por id
       maqs = (lib || []).map((r:any)=>r.machines).filter(Boolean)
+      const idsLib = (lib || []).map((r:any)=>r.machine_id).filter(Boolean)
+      if (idsLib.length && maqs.length < idsLib.length) {
+        const faltando = idsLib.filter((id:string)=>!maqs.some((m:any)=>m.id===id))
+        if (faltando.length) {
+          const { data: mm } = await supabase.from('machines').select('*').in('id', faltando)
+          if (mm && mm.length) {
+            const jaTem = new Set(maqs.map((m:any)=>m.id))
+            maqs = [...maqs, ...mm.filter((m:any)=>!jaTem.has(m.id))]
+          }
+        }
+      }
+      // ordena por nome
+      maqs.sort((a:any,b:any)=>String(a.name||'').localeCompare(String(b.name||'')))
     }
     setMachines(maqs)
     await loadRecados(maqs)
+    await carregarMeusEnviados()
     setLoading(false)
   }
 
@@ -99,6 +118,35 @@ export default function ChecklistFillPage({ profile, can }: Props) {
     setConfirmando(null)
     if (error && !String(error.message).includes('duplicate')) { toast.error('Erro: '+error.message); return }
     setRecados(rs=>rs.map(x=>x.id===r.id?{...x,_visto:true}:x))
+  }
+
+  // Operador envia recado ao gestor
+  async function enviarMeuRecado() {
+    if (!meuRecado.trim()) { toast.error('Escreva o recado'); return }
+    setEnviandoRec(true)
+    const { error } = await supabase.from('recados').insert({
+      company_id: profile?.company_id,
+      texto: meuRecado.trim(),
+      prioridade: 'normal',
+      ativo: true,
+      de_operador: true,
+      created_by: profile?.display_name || profile?.email,
+      created_by_id: profile?.id,
+      operador_id: profile?.id,
+      operador_nome: profile?.display_name || profile?.email,
+    })
+    setEnviandoRec(false)
+    if (error) { toast.error('Erro: '+error.message); return }
+    toast.success('Recado enviado ao gestor ✅')
+    setMeuRecado('')
+    carregarMeusEnviados()
+  }
+
+  async function carregarMeusEnviados() {
+    const { data } = await supabase.from('recados')
+      .select('*').eq('de_operador', true).eq('created_by_id', profile?.id)
+      .order('created_at',{ascending:false}).limit(10)
+    setMeusEnviados(data||[])
   }
 
   async function abrir(m: Machine) {
@@ -369,8 +417,16 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   if (!selMaq) {
     return (
       <div>
-        <div style={{fontWeight:800,fontSize:'16px',color:'var(--t1)',marginBottom:'4px'}}>Checklist diário</div>
-        <div style={{fontSize:'13px',color:'var(--t3)',marginBottom:'16px'}}>Selecione a máquina para preencher.</div>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px'}}>
+          <div>
+            <div style={{fontWeight:800,fontSize:'16px',color:'var(--t1)',marginBottom:'4px'}}>Checklist diário</div>
+            <div style={{fontSize:'13px',color:'var(--t3)',marginBottom:'16px'}}>Selecione a máquina para preencher.</div>
+          </div>
+          <button onClick={load} disabled={loading}
+            style={{border:'1px solid var(--bd)',background:'var(--bg2)',borderRadius:'10px',padding:'7px 12px',fontSize:'12px',fontWeight:700,color:'var(--ac)',cursor:'pointer',whiteSpace:'nowrap'}}>
+            {loading?'⏳':'🔄'} Atualizar
+          </button>
+        </div>
 
         {/* ── RECADOS ── */}
         {recados.length>0 && (
@@ -413,6 +469,29 @@ export default function ChecklistFillPage({ profile, can }: Props) {
             </div>
           </div>
         )}
+
+        {/* ── Enviar recado ao gestor ── */}
+        <div style={{marginBottom:'18px',border:'1px solid var(--bd)',borderRadius:'12px',padding:'12px 13px',background:'var(--bg2)'}}>
+          <div style={{fontSize:'12px',fontWeight:800,color:'var(--ac)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'8px'}}>✍️ Enviar recado ao gestor</div>
+          <textarea value={meuRecado} onChange={e=>setMeuRecado(e.target.value)} placeholder="Escreva um recado, aviso ou pedido para o gestor…"
+            style={{width:'100%',minHeight:'70px',resize:'vertical',padding:'10px 12px',borderRadius:'10px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'14px'}} />
+          <div style={{display:'flex',justifyContent:'flex-end',marginTop:'8px'}}>
+            <button onClick={enviarMeuRecado} disabled={enviandoRec}
+              style={{border:'none',borderRadius:'9px',padding:'8px 16px',background:'var(--ac)',color:'#fff',fontSize:'13px',fontWeight:800,cursor:'pointer'}}>
+              {enviandoRec?'Enviando…':'📤 Enviar ao gestor'}
+            </button>
+          </div>
+          {meusEnviados.length>0 && (
+            <div style={{marginTop:'10px',borderTop:'1px dashed var(--bd)',paddingTop:'8px'}}>
+              <div style={{fontSize:'10px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700,marginBottom:'5px'}}>Seus últimos recados enviados</div>
+              {meusEnviados.map(m=>(
+                <div key={m.id} style={{fontSize:'12px',color:'var(--t1)',padding:'5px 0',borderBottom:'1px solid var(--bd)'}}>
+                  <span style={{color:'var(--t3)',fontSize:'10px'}}>{new Date(m.created_at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span> · {m.texto}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {machines.length===0 ? (
           <Empty icon="🔒" text="Nenhuma máquina liberada para você. Fale com o gestor." />
