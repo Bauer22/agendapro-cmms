@@ -23,18 +23,33 @@ export default function PainelProducaoDia() {
   const [semana, setSemana] = useState<any[]>([])   // {dia, total_m3, media_min}
   const [ultima, setUltima] = useState<Date|null>(null)
   const [loading, setLoading] = useState(true)
+  const [mesM3, setMesM3] = useState(0)
+  const [mesRenda, setMesRenda] = useState<number|null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const hoje = diaISO(new Date())
+    const agora = new Date()
+    const hoje = diaISO(agora)
     const ini = diaISO(new Date(Date.now() - (DIAS_HIST-1)*86400000))  // histórico
-    const [ph, ps, pr] = await Promise.all([
+    const iniMes = diaISO(new Date(agora.getFullYear(), agora.getMonth(), 1))  // 1º dia do mês
+    const [ph, ps, pr, pm, prm] = await Promise.all([
       supabase.from('producao_pacotes').select('*').eq('dia',hoje).order('created_at',{ascending:true}),
       supabase.from('producao_pacotes').select('dia,volume_m3,created_at').gte('dia',ini).lte('dia',hoje),
       // renda do dia = tanque ÷ produzido (production_records)
       supabase.from('production_records').select('prod_date,tank_m3,produced_m3').gte('prod_date',ini).lte('prod_date',hoje),
+      // produção do mês (m³)
+      supabase.from('producao_pacotes').select('volume_m3').gte('dia',iniMes).lte('dia',hoje),
+      // renda do mês (soma tanque ÷ soma produzido no mês)
+      supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date',iniMes).lte('prod_date',hoje),
     ])
     setPacotesHoje(ph.data||[])
+
+    // ── Totais do mês ──
+    const mesProd = (pm.data||[]).reduce((s:number,p:any)=>s+(+p.volume_m3||0),0)
+    let mTank=0, mProd=0
+    ;(prm.data||[]).forEach((r:any)=>{ mTank+=(+r.tank_m3||0); mProd+=(+r.produced_m3||0) })
+    setMesM3(mesProd)
+    setMesRenda(mProd>0 ? mTank/mProd : null)
 
     // renda por dia (soma do tanque ÷ soma do produzido no dia)
     const rendaByDia:Record<string,{tank:number;prod:number}> = {}
@@ -76,6 +91,8 @@ export default function PainelProducaoDia() {
     const t = setInterval(load, REFRESH_MS)
     return () => clearInterval(t)
   }, [load])
+
+  const nomeMes = new Date().toLocaleDateString('pt-BR',{month:'short'}).replace('.','')
 
   // KPIs do dia
   const qtd = pacotesHoje.length
@@ -141,13 +158,15 @@ export default function PainelProducaoDia() {
       </div>
 
       {/* KPIs tech */}
-      <div style={{display:'flex',gap:'10px',marginBottom:'14px'}}>
+      <div style={{display:'flex',gap:'10px',marginBottom:'14px',flexWrap:'wrap'}}>
         {[
           {lbl:'Pacotes hoje', val:String(qtd), cor:'#a78bfa', ic:'📦'},
           {lbl:'m³ hoje', val:m3fmt(totalM3), cor:'#22c55e', ic:'🪵'},
           {lbl:'Média min/pacote', val:mediaMin!=null?mediaMin.toFixed(1):'—', cor:'#38bdf8', ic:'⏱️'},
+          {lbl:`Produção do mês (${nomeMes}) m³`, val:m3fmt(mesM3), cor:'#f97316', ic:'📅'},
+          {lbl:`Renda média do mês (${nomeMes})`, val:mesRenda!=null?mesRenda.toFixed(2):'—', cor:'#a78bfa', ic:'📈'},
         ].map((k,i)=>(
-          <div key={i} className="rounded-2xl" style={{flex:1,position:'relative',overflow:'hidden',padding:'11px 12px',
+          <div key={i} className="rounded-2xl" style={{flex:'1 1 150px',minWidth:'140px',position:'relative',overflow:'hidden',padding:'11px 12px',
             background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border:'1px solid var(--bd)',
             boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
             <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:k.cor,boxShadow:`0 0 12px ${k.cor}`}} />
