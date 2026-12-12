@@ -158,25 +158,20 @@ export default function PainelProducaoDia() {
       </div>
 
       {/* KPIs tech */}
-      <div style={{display:'flex',gap:'10px',marginBottom:'14px',flexWrap:'wrap'}}>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(92px,1fr))',gap:'7px',marginBottom:'14px'}}>
         {[
           {lbl:'Pacotes hoje', val:String(qtd), cor:'#a78bfa', ic:'📦'},
           {lbl:'m³ hoje', val:m3fmt(totalM3), cor:'#22c55e', ic:'🪵'},
-          {lbl:'Média min/pacote', val:mediaMin!=null?mediaMin.toFixed(1):'—', cor:'#38bdf8', ic:'⏱️'},
-          {lbl:`Produção do mês (${nomeMes}) m³`, val:m3fmt(mesM3), cor:'#f97316', ic:'📅'},
-          {lbl:`Renda média do mês (${nomeMes})`, val:mesRenda!=null?mesRenda.toFixed(2):'—', cor:'#a78bfa', ic:'📈'},
+          {lbl:'Média min/pct', val:mediaMin!=null?mediaMin.toFixed(1):'—', cor:'#38bdf8', ic:'⏱️'},
+          {lbl:`Prod. mês (${nomeMes})`, val:m3fmt(mesM3), cor:'#f97316', ic:'📅'},
+          {lbl:`Renda mês (${nomeMes})`, val:mesRenda!=null?mesRenda.toFixed(2):'—', cor:'#a78bfa', ic:'📈'},
         ].map((k,i)=>(
-          <div key={i} className="rounded-2xl" style={{flex:'1 1 150px',minWidth:'140px',position:'relative',overflow:'hidden',padding:'11px 12px',
+          <div key={i} className="rounded-xl" style={{position:'relative',overflow:'hidden',padding:'8px 9px',
             background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border:'1px solid var(--bd)',
-            boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
+            boxShadow:'0 6px 18px -16px rgba(0,0,0,.7)'}}>
             <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:k.cor,boxShadow:`0 0 12px ${k.cor}`}} />
-            <div className="flex justify-between items-start">
-              <div style={{minWidth:0}}>
-                <div style={{fontSize:'8.5px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>{k.lbl}</div>
-                <div style={{fontSize:'21px',fontWeight:800,color:'var(--t1)',marginTop:'3px',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{k.val}</div>
-              </div>
-              <span style={{fontSize:'14px',opacity:.85}}>{k.ic}</span>
-            </div>
+            <div style={{fontSize:'7.5px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.3px',fontWeight:700,lineHeight:1.2,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{k.lbl}</div>
+            <div style={{fontSize:'15px',fontWeight:800,color:'var(--t1)',marginTop:'2px',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px',whiteSpace:'nowrap'}}>{k.val}</div>
           </div>
         ))}
       </div>
