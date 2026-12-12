@@ -59,8 +59,75 @@ export default function ChecklistDashPage({ profile, can }: Props) {
   const [savingAval, setSavingAval] = useState(false)
   const [modoVer, setModoVer] = useState(false)   // modal aberto só para visualizar
 
+  // ── Recados ──
+  const [recados, setRecados] = useState<any[]>([])
+  const [confCount, setConfCount] = useState<Record<string,number>>({})
+  const [maqList, setMaqList] = useState<any[]>([])
+  const [opList, setOpList] = useState<any[]>([])
+  const [modalRec, setModalRec] = useState(false)
+  const [rec, setRec] = useState<any>({ destino:'todos', prioridade:'normal' })
+  const [savingRec, setSavingRec] = useState(false)
+
   useEffect(() => { load() }, [periodo])
-  useEffect(() => { checarHorimetro() }, [])
+  useEffect(() => { checarHorimetro(); loadRecados(); loadDestinos() }, [])
+
+  async function loadDestinos() {
+    const { data: mq } = await supabase.from('machines').select('id,name').order('name')
+    setMaqList(mq||[])
+    const { data: ops } = await supabase.from('profiles')
+      .select('id,display_name,email,role')
+      .in('role',['operator','op_checklist','producao'])
+      .order('display_name')
+    setOpList(ops||[])
+  }
+
+  async function loadRecados() {
+    const { data: recs } = await supabase.from('recados').select('*').eq('ativo',true).order('created_at',{ascending:false})
+    setRecados(recs||[])
+    const ids = (recs||[]).map((r:any)=>r.id)
+    if (ids.length) {
+      const { data: cf } = await supabase.from('recado_confirmacoes').select('recado_id').in('recado_id', ids)
+      const cont: Record<string,number> = {}
+      ;(cf||[]).forEach((c:any)=>{ cont[c.recado_id]=(cont[c.recado_id]||0)+1 })
+      setConfCount(cont)
+    } else setConfCount({})
+  }
+
+  async function salvarRecado() {
+    if (!rec.texto || !rec.texto.trim()) { toast.error('Escreva o recado'); return }
+    setSavingRec(true)
+    const obj:any = {
+      company_id: profile?.company_id,
+      titulo: rec.titulo?.trim() || null,
+      texto: rec.texto.trim(),
+      prioridade: rec.prioridade || 'normal',
+      ativo: true,
+      created_by: profile?.display_name || profile?.email,
+      created_by_id: profile?.id,
+      machine_id: null, machine_nome: null, operador_id: null, operador_nome: null,
+    }
+    if (rec.destino==='maquina' && rec.machine_id) {
+      obj.machine_id = rec.machine_id
+      obj.machine_nome = maqList.find(m=>m.id===rec.machine_id)?.name || null
+    } else if (rec.destino==='operador' && rec.operador_id) {
+      obj.operador_id = rec.operador_id
+      const o = opList.find(x=>x.id===rec.operador_id)
+      obj.operador_nome = o?.display_name || o?.email || null
+    }
+    const { error } = await supabase.from('recados').insert(obj)
+    setSavingRec(false)
+    if (error) { toast.error('Erro: '+error.message); return }
+    toast.success('Recado enviado 📢')
+    setModalRec(false); setRec({ destino:'todos', prioridade:'normal' }); loadRecados()
+  }
+
+  async function arquivarRecado(id:string) {
+    const ok = await (window.confirm('Arquivar este recado? Ele deixa de aparecer para os operadores.'))
+    if (!ok) return
+    const { error } = await supabase.from('recados').update({ ativo:false }).eq('id', id)
+    if (error) { toast.error('Erro: '+error.message); return }
+    loadRecados()
+  }
 
   async function checarHorimetro() {
     const n = await verificarHorimetroGerarOS(profile?.company_id, profile?.display_name || profile?.email)
@@ -183,7 +250,11 @@ export default function ChecklistDashPage({ profile, can }: Props) {
     <div>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:'10px',marginBottom:'16px'}}>
         <div style={{fontWeight:800,fontSize:'16px',color:'var(--t1)'}}>Dashboard de Checklists</div>
-        <div style={{display:'flex',gap:'6px'}}>
+        <div style={{display:'flex',gap:'6px',alignItems:'center',flexWrap:'wrap'}}>
+          <button onClick={()=>{ setRec({ destino:'todos', prioridade:'normal' }); setModalRec(true) }}
+            style={{padding:'6px 14px',borderRadius:'20px',border:'none',cursor:'pointer',fontSize:'12px',fontWeight:800,background:'var(--ac)',color:'#fff'}}>
+            📢 Novo recado
+          </button>
           {[['hoje','Hoje'],['7d','7 dias'],['30d','30 dias']].map(([v,l])=>(
             <button key={v} onClick={()=>setPeriodo(v)}
               style={{padding:'6px 14px',borderRadius:'20px',border:'1px solid var(--bd)',cursor:'pointer',fontSize:'12px',fontWeight:600,
@@ -191,6 +262,40 @@ export default function ChecklistDashPage({ profile, can }: Props) {
           ))}
         </div>
       </div>
+
+      {/* ── Recados ativos ── */}
+      {recados.length>0 && (
+        <div style={{marginBottom:'22px'}}>
+          <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)',marginBottom:'10px'}}>📢 Recados ativos</div>
+          <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+            {recados.map(r=>{
+              const alta = r.prioridade==='alta'; const cor = alta?'#ef4444':'var(--ac)'
+              const destino = r.machine_nome ? `🛠️ ${r.machine_nome}` : (r.operador_nome ? `👤 ${r.operador_nome}` : '📣 Todos')
+              return (
+                <div key={r.id} style={{position:'relative',overflow:'hidden',padding:'11px 13px',borderRadius:'12px',border:`1px solid ${cor}`,background:'var(--bg2)'}}>
+                  <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:cor}} />
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px',flexWrap:'wrap'}}>
+                    <div style={{flex:1,minWidth:'200px'}}>
+                      {r.titulo && <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)',marginBottom:'2px'}}>{alta?'🔴 ':''}{r.titulo}</div>}
+                      <div style={{fontSize:'13px',color:'var(--t1)',lineHeight:1.35,whiteSpace:'pre-wrap'}}>{r.texto}</div>
+                      <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'5px'}}>
+                        {destino} · {r.created_by||'—'} · {new Date(r.created_at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}
+                      </div>
+                    </div>
+                    <div style={{display:'flex',flexDirection:'column',alignItems:'flex-end',gap:'6px'}}>
+                      <span style={{fontSize:'11px',fontWeight:800,color:'#16a34a',background:'#16a34a18',borderRadius:'8px',padding:'3px 9px',whiteSpace:'nowrap'}}>
+                        ✓ {confCount[r.id]||0} viram
+                      </span>
+                      <button onClick={()=>arquivarRecado(r.id)}
+                        style={{border:'1px solid var(--bd)',background:'transparent',borderRadius:'8px',padding:'4px 10px',fontSize:'11px',color:'var(--t3)',cursor:'pointer'}}>Arquivar</button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:'12px',marginBottom:'20px'}}>
         <Painel titulo="Checklists" valor={totalPreench} cor="#0d9488" />
@@ -357,6 +462,67 @@ export default function ChecklistDashPage({ profile, can }: Props) {
             )}
           </div>
         )}
+      </Modal>
+
+      {/* Modal — Novo recado */}
+      <Modal open={modalRec} onClose={()=>setModalRec(false)} title="📢 Novo recado para operadores"
+        footer={
+          <div style={{display:'flex',justifyContent:'flex-end',gap:'10px'}}>
+            <Btn onClick={()=>setModalRec(false)}>Cancelar</Btn>
+            <Btn variant="primary" onClick={salvarRecado} disabled={savingRec}>{savingRec?'Enviando…':'📢 Enviar recado'}</Btn>
+          </div>
+        }>
+        {(() => {
+          const lbl:any = {fontSize:'11px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',display:'block',marginBottom:'5px',marginTop:'12px'}
+          const inp:any = {width:'100%',padding:'10px 12px',borderRadius:'10px',border:'1px solid var(--bd)',background:'var(--bg2)',color:'var(--t1)',fontSize:'14px'}
+          return (
+            <div>
+              <label style={{...lbl,marginTop:0}}>Título (opcional)</label>
+              <input style={inp} value={rec.titulo||''} onChange={e=>setRec((x:any)=>({...x,titulo:e.target.value}))} placeholder="Ex: Parada programada amanhã" />
+
+              <label style={lbl}>Recado *</label>
+              <textarea style={{...inp,minHeight:'90px',resize:'vertical'}} value={rec.texto||''} onChange={e=>setRec((x:any)=>({...x,texto:e.target.value}))} placeholder="Escreva o recado para o(s) operador(es)…" />
+
+              <label style={lbl}>Enviar para</label>
+              <div style={{display:'flex',gap:'6px',flexWrap:'wrap'}}>
+                {[['todos','📣 Todos'],['maquina','🛠️ Máquina'],['operador','👤 Operador']].map(([v,l])=>(
+                  <button key={v} onClick={()=>setRec((x:any)=>({...x,destino:v,machine_id:undefined,operador_id:undefined}))}
+                    style={{padding:'8px 14px',borderRadius:'10px',border:'1px solid var(--bd)',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                      background: rec.destino===v?'var(--ac)':'transparent', color: rec.destino===v?'#fff':'var(--t3)'}}>{l}</button>
+                ))}
+              </div>
+
+              {rec.destino==='maquina' && (
+                <>
+                  <label style={lbl}>Máquina</label>
+                  <select style={inp} value={rec.machine_id||''} onChange={e=>setRec((x:any)=>({...x,machine_id:e.target.value}))}>
+                    <option value="">Selecione…</option>
+                    {maqList.map((m:any)=><option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                  <div style={{fontSize:'10.5px',color:'var(--t3)',marginTop:'4px'}}>Todos os operadores liberados nessa máquina verão o recado.</div>
+                </>
+              )}
+              {rec.destino==='operador' && (
+                <>
+                  <label style={lbl}>Operador</label>
+                  <select style={inp} value={rec.operador_id||''} onChange={e=>setRec((x:any)=>({...x,operador_id:e.target.value}))}>
+                    <option value="">Selecione…</option>
+                    {opList.map((o:any)=><option key={o.id} value={o.id}>{o.display_name||o.email}</option>)}
+                  </select>
+                </>
+              )}
+
+              <label style={lbl}>Prioridade</label>
+              <div style={{display:'flex',gap:'6px'}}>
+                {[['normal','Normal'],['alta','🔴 Alta']].map(([v,l])=>(
+                  <button key={v} onClick={()=>setRec((x:any)=>({...x,prioridade:v}))}
+                    style={{padding:'8px 14px',borderRadius:'10px',border:'1px solid var(--bd)',cursor:'pointer',fontSize:'13px',fontWeight:700,
+                      background: rec.prioridade===v?(v==='alta'?'#ef4444':'var(--ac)'):'transparent', color: rec.prioridade===v?'#fff':'var(--t3)'}}>{l}</button>
+                ))}
+              </div>
+            </div>
+          )
+        })()}
       </Modal>
     </div>
   )
