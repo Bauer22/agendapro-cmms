@@ -348,7 +348,8 @@ export default function App() {
   // Cada grupo abre, ao clicar, as sub-abas que o usuário tem permissão.
   // Abas fora de qualquer grupo (ex: Início, Tarefas) ficam soltas no menu.
   const GRUPOS: { id:string; label:string; icon:string; filhos:Page[] }[] = [
-    { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','chk_fill','chk_config','chk_perm','chk_dash','manut_hor','maint','pm','downtime','epi','qr'] as Page[] },
+    { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','maint','pm','manut_hor','downtime','epi','qr'] as Page[] },
+    { id:'g_chk',    label:'Checklist',  icon:'✅', filhos:['chk_fill','chk_config','chk_perm','chk_dash'] as Page[] },
     { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','romlamina','wood','pdv'] as Page[] },
     { id:'g_cad',    label:'Cadastros',  icon:'👥', filhos:['cad_clientes','cad_fornecedores','cad_transp','cad_motoristas','cad_veiculos','cadastros'] as Page[] },
     { id:'g_log',    label:'Logística',  icon:'🚚', filhos:['transportadora','frete','fuel'] as Page[] },
