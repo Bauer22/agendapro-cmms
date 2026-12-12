@@ -61,6 +61,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
 
   // ── Recados ──
   const [recados, setRecados] = useState<any[]>([])
+  const [recebidos, setRecebidos] = useState<any[]>([])
   const [confCount, setConfCount] = useState<Record<string,number>>({})
   const [maqList, setMaqList] = useState<any[]>([])
   const [opList, setOpList] = useState<any[]>([])
@@ -83,7 +84,8 @@ export default function ChecklistDashPage({ profile, can }: Props) {
 
   async function loadRecados() {
     const { data: recs } = await supabase.from('recados').select('*').eq('ativo',true).order('created_at',{ascending:false})
-    setRecados(recs||[])
+    setRecados((recs||[]).filter((r:any)=>!r.de_operador))        // gestor → operador
+    setRecebidos((recs||[]).filter((r:any)=>r.de_operador))        // operador → gestor
     const ids = (recs||[]).map((r:any)=>r.id)
     if (ids.length) {
       const { data: cf } = await supabase.from('recado_confirmacoes').select('recado_id').in('recado_id', ids)
@@ -263,10 +265,34 @@ export default function ChecklistDashPage({ profile, can }: Props) {
         </div>
       </div>
 
+      {/* ── Recados recebidos dos operadores ── */}
+      {recebidos.length>0 && (
+        <div style={{marginBottom:'22px'}}>
+          <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)',marginBottom:'10px'}}>📥 Recados dos operadores ({recebidos.length})</div>
+          <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+            {recebidos.map(r=>(
+              <div key={r.id} style={{position:'relative',overflow:'hidden',padding:'11px 13px',borderRadius:'12px',border:'1px solid #38bdf8',background:'var(--bg2)'}}>
+                <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:'#38bdf8'}} />
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px',flexWrap:'wrap'}}>
+                  <div style={{flex:1,minWidth:'200px'}}>
+                    <div style={{fontSize:'13px',color:'var(--t1)',lineHeight:1.35,whiteSpace:'pre-wrap'}}>{r.texto}</div>
+                    <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'5px'}}>
+                      👤 {r.operador_nome||r.created_by||'—'} · {new Date(r.created_at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}
+                    </div>
+                  </div>
+                  <button onClick={()=>arquivarRecado(r.id)}
+                    style={{border:'1px solid var(--bd)',background:'transparent',borderRadius:'8px',padding:'4px 10px',fontSize:'11px',color:'var(--t3)',cursor:'pointer',whiteSpace:'nowrap'}}>Arquivar</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ── Recados ativos ── */}
       {recados.length>0 && (
         <div style={{marginBottom:'22px'}}>
-          <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)',marginBottom:'10px'}}>📢 Recados ativos</div>
+          <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)',marginBottom:'10px'}}>📢 Recados ativos (enviados aos operadores)</div>
           <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
             {recados.map(r=>{
               const alta = r.prioridade==='alta'; const cor = alta?'#ef4444':'var(--ac)'
