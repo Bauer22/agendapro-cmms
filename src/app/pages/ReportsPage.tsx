@@ -618,7 +618,8 @@ export default function ReportsPage({ profile, can }: Props) {
         doc.text(modoCC==='completo' ? 'Conta Corrente (Total)' : 'Conta Corrente Simplificada', 12, y)
         y += 4
         {
-          // ─── BLOCO 1: Movimento DO PERÍODO (bate com as tabelas acima) ───
+          // ─── BLOCO 1: Movimento DO PERÍODO — só no modo SIMPLIFICADO (período) ───
+          if (modoCC==='periodo') {
           const saldoPeriodo = tVendas + tRecebido - tCompras - tPago  // >0 a receber / <0 a pagar
           const linhasPer: [string,string][] = [
             ['Compras no período', 'R$ '+fmtR(tCompras)],
@@ -640,6 +641,7 @@ export default function ReportsPage({ profile, can }: Props) {
             theme:'grid',
           })
           y = (doc as any).lastAutoTable.finalY + 8
+          }
 
           // ─── BLOCO 2: Saldo REAL da conta corrente (acumulado) — só no modo COMPLETO ───
           if (saldo && modoCC==='completo') {
