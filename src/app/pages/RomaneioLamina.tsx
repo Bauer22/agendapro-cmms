@@ -18,7 +18,7 @@ const PRECO_LAMINA_M3 = 800
 // Os 4 tipos (iguais à Produção). capa/capinha usam folhas; retalho/aprov. usam altura.
 const TIPOS = [
   { cat:'capa',           label:'CAPA',           cor:'#2f9e5a' },
-  { cat:'capinha',        label:'CAPINHA',        cor:'#3b82f6' },
+  { cat:'capinha',        label:'MIOLO',          cor:'#3b82f6' },
   { cat:'retalho',        label:'RETALHO',        cor:'#e8a21c' },
   { cat:'aproveitamento', label:'APROVEITAMENTO', cor:'#8b5cf6' },
 ]
@@ -270,7 +270,7 @@ export default function RomaneioLamina({ profile }: Props) {
       let yL = startY, yR = startY
       yL = drawGrupo('capa', 'CAPA', xL, yL)
       yL = drawGrupo('retalho', 'RETALHO', xL, yL)
-      yR = drawGrupo('capinha', 'CAPINHA', xR, yR)
+      yR = drawGrupo('capinha', 'MIOLO', xR, yR)
       yR = drawGrupo('aproveitamento', 'APROVEITAMENTO', xR, yR)
 
       // carga total recalculada dos itens (retalho com -10%), para sempre bater com as tabelas
