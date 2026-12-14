@@ -21,6 +21,8 @@ function labelDia(iso:string){ const [,,dd]=iso.split('-'); const dt=new Date(is
 export default function PainelProducaoDia() {
   const [pacotesHoje, setPacotesHoje] = useState<any[]>([])
   const [tiposHoje, setTiposHoje] = useState<Record<string,number>>({})
+  const [tiposPorDia, setTiposPorDia] = useState<Record<string,Record<string,number>>>({})
+  const [diaSel, setDiaSel] = useState<string>('')
   const [semana, setSemana] = useState<any[]>([])   // {dia, total_m3, media_min}
   const [ultima, setUltima] = useState<Date|null>(null)
   const [loading, setLoading] = useState(true)
@@ -35,7 +37,7 @@ export default function PainelProducaoDia() {
     const iniMes = diaISO(new Date(agora.getFullYear(), agora.getMonth(), 1))  // 1º dia do mês
     const [ph, ps, pr, pm, prm] = await Promise.all([
       supabase.from('producao_pacotes').select('*').eq('dia',hoje).order('created_at',{ascending:true}),
-      supabase.from('producao_pacotes').select('dia,volume_m3,created_at').gte('dia',ini).lte('dia',hoje),
+      supabase.from('producao_pacotes').select('dia,tipo,espessura,volume_m3,created_at').gte('dia',ini).lte('dia',hoje),
       // renda do dia = tanque ÷ produzido (production_records)
       supabase.from('production_records').select('prod_date,tank_m3,produced_m3').gte('prod_date',ini).lte('prod_date',hoje),
       // produção do mês (m³)
@@ -45,21 +47,27 @@ export default function PainelProducaoDia() {
     ])
     setPacotesHoje(ph.data||[])
 
-    // ── Tipos produzidos hoje (da própria aba Pacotes: producao_pacotes) ──
-    // agrupa por tipo + espessura. Capa/Miolo: espessura em metros → ×1000 = mm.
+    // ── Tipos produzidos POR DIA (da aba Pacotes: producao_pacotes) ──
+    // agrupa por dia → tipo+espessura. Capa/Miolo: espessura em metros → ×1000 = mm.
     // Retalho leva -10% (mesma regra do romaneio).
     {
-      const mapa: Record<string, number> = {}
-      ;(ph.data||[]).forEach((p:any)=>{
+      const porDia: Record<string, Record<string, number>> = {}
+      ;(ps.data||[]).forEach((p:any)=>{
+        const d = p.dia
         const tipo = p.tipo || 'capa'
         const temEsp = (tipo==='capa'||tipo==='capinha')
         const espMm = temEsp && p.espessura ? String(+(Number(p.espessura)*1000).toFixed(1)) : ''
         const chave = `${tipo}|${espMm}`
         let m = Number(p.volume_m3)||0
         if (tipo==='retalho') m = m * 0.9
-        mapa[chave] = (mapa[chave]||0) + m
+        porDia[d] = porDia[d] || {}
+        porDia[d][chave] = (porDia[d][chave]||0) + m
       })
-      setTiposHoje(mapa)
+      setTiposPorDia(porDia)
+      setTiposHoje(porDia[hoje] || {})
+      // dia selecionado começa em hoje (se houver), senão no dia mais recente com produção
+      const diasComProd = Object.keys(porDia).sort()
+      setDiaSel(porDia[hoje] ? hoje : (diasComProd[diasComProd.length-1] || hoje))
     }
 
     // ── Totais do mês ──
@@ -120,7 +128,7 @@ export default function PainelProducaoDia() {
 
   // Gráfico de barras em HTML/flex (não SVG): altura fixa em px, idêntico no
   // desktop e no celular, sem distorção. Cada barra tem número em cima e dia embaixo.
-  const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean}) => {
+  const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false, onBarClick, selDia}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean;onBarClick?:(dia:string)=>void;selDia?:string}) => {
     const max = Math.max(1, ...dados.map(valorDe))
     const alturaBarras = compacto ? 46 : 150   // px da área das barras
     const scrollRef = useRef<HTMLDivElement|null>(null)
@@ -136,8 +144,11 @@ export default function PainelProducaoDia() {
             const h = v>0 ? Math.max(4, (v/max)*alturaBarras) : 0
             const subTxt = (v>0 && sub) ? sub(d) : ''
             const hoje = i===dados.length-1
+            const sel = selDia && d.dia===selDia
+            const destaque = sel || (!selDia && hoje)
             return (
-              <div key={i} style={{flex:'0 0 auto',width:'52px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%'}}>
+              <div key={i} onClick={()=> onBarClick && onBarClick(d.dia)}
+                style={{flex:'0 0 auto',width:'52px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%',cursor: onBarClick?'pointer':'default'}}>
                 {/* rótulos no topo — metragem em cima, renda centralizada logo abaixo */}
                 <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',textAlign:'center',lineHeight:1.15,marginBottom:'4px',height:'32px',width:'100%'}}>
                   {v>0 && <span style={{fontSize:'11.5px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{fmt(d)}</span>}
@@ -146,9 +157,9 @@ export default function PainelProducaoDia() {
                 {/* barra */}
                 <div title={`${labelDia(d.dia)}: ${fmt(d)}`} style={{width:'34px',height:`${h}px`,borderRadius:'5px 5px 0 0',
                   background:`linear-gradient(180deg,${cor},${cor}66)`, boxShadow:h>0?`0 0 10px ${cor}44`:'none',transition:'height .3s',
-                  outline: hoje?`2px solid ${cor}`:'none', outlineOffset:'1px'}}/>
+                  outline: destaque?`2px solid ${cor}`:'none', outlineOffset:'1px'}}/>
                 {/* dia */}
-                <div style={{fontSize:'9.5px',color: hoje?'var(--t1)':'var(--t3)',fontWeight: hoje?700:400,marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
+                <div style={{fontSize:'9.5px',color: destaque?'var(--t1)':'var(--t3)',fontWeight: destaque?700:400,marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
               </div>
             )
           })}
@@ -194,36 +205,42 @@ export default function PainelProducaoDia() {
         ))}
       </div>
 
-      {/* Detalhamento por tipo produzido HOJE (espessura + m³) */}
+
+      {/* Gráfico produção semanal */}
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 30 dias (toque num dia p/ ver os tipos)</div>
+      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" onBarClick={(dia)=>setDiaSel(dia)} selDia={diaSel} />
+
+      {/* Detalhamento por tipo do DIA SELECIONADO (clicável no gráfico) */}
       {(() => {
         const ORD: Record<string,number> = { capa:0, capinha:1, retalho:2, aproveitamento:3 }
         const LBL: Record<string,string> = { capa:'Capa', capinha:'Miolo', retalho:'Retalho', aproveitamento:'Aproveit.' }
         const COR: Record<string,string> = { capa:'#2f9e5a', capinha:'#3b82f6', retalho:'#e8a21c', aproveitamento:'#8b5cf6' }
-        const linhas = Object.entries(tiposHoje)
+        const mapaDia = tiposPorDia[diaSel] || {}
+        const linhas = Object.entries(mapaDia)
           .map(([k,m])=>{ const [tipo,esp]=k.split('|'); return { tipo, esp, m:Number(m)||0 } })
           .filter(x=>x.m>0)
           .sort((a,b)=> (ORD[a.tipo]??9)-(ORD[b.tipo]??9) || (Number(a.esp)||0)-(Number(b.esp)||0))
-        if (!linhas.length) return null
+        const rot = diaSel ? diaSel.split('-').reverse().join('/') : ''
         return (
-          <div style={{marginBottom:'14px'}}>
-            <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produzido hoje por tipo</div>
-            <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
-              {linhas.map((x,i)=>(
-                <div key={i} style={{display:'flex',alignItems:'center',gap:'6px',background:'var(--s2)',border:`1px solid var(--bd)`,borderRadius:'10px',padding:'6px 10px'}}>
-                  <span style={{width:'8px',height:'8px',borderRadius:'50%',background:COR[x.tipo]||'#888',display:'inline-block'}} />
-                  <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)'}}>{LBL[x.tipo]||x.tipo}</span>
-                  {x.esp && <span style={{fontSize:'11px',color:'var(--t3)'}}>{x.esp}mm</span>}
-                  <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e'}}>{x.m.toFixed(3)} m³</span>
-                </div>
-              ))}
-            </div>
+          <div style={{marginTop:'10px',marginBottom:'6px',padding:'10px 12px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
+            <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>Produzido por tipo — {rot||'—'}</div>
+            {linhas.length===0 ? (
+              <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem produção lançada neste dia.</div>
+            ) : (
+              <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
+                {linhas.map((x,i)=>(
+                  <div key={i} style={{display:'flex',alignItems:'center',gap:'6px',background:'var(--s1)',border:`1px solid var(--bd)`,borderRadius:'10px',padding:'6px 10px'}}>
+                    <span style={{width:'8px',height:'8px',borderRadius:'50%',background:COR[x.tipo]||'#888',display:'inline-block'}} />
+                    <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)'}}>{LBL[x.tipo]||x.tipo}</span>
+                    {x.esp && <span style={{fontSize:'11px',color:'var(--t3)'}}>{x.esp}mm</span>}
+                    <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e'}}>{x.m.toFixed(3)} m³</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )
       })()}
-
-      {/* Gráfico produção semanal */}
-      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 30 dias (role p/ ver anteriores)</div>
-      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" />
 
       {/* Gráfico tempo médio entre pacotes */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — últimos 30 dias</div>
