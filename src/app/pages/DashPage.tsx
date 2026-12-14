@@ -26,7 +26,6 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   const [pFrom, setPFrom]   = useState('')
   const [pTo, setPTo]       = useState('')
   const [loading, setLoad]  = useState(true)
-  const [calMonth, setCalMonth] = useState(new Date())
   const hojeISO = new Date().toISOString().slice(0,10)
 
   useEffect(() => { load() }, [period, pFrom, pTo])
@@ -326,19 +325,6 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   }
 
   // Calendar helpers
-  function getOSForDate(dateStr: string) {
-    return (data.osAll||[]).filter((o:any) => o.open_date===dateStr||o.due_date===dateStr)
-  }
-  function calDays() {
-    const y = calMonth.getFullYear(), m = calMonth.getMonth()
-    const first = new Date(y,m,1).getDay()
-    const days = new Date(y,m+1,0).getDate()
-    const cells = []
-    for (let i=0;i<first;i++) cells.push(null)
-    for (let d=1;d<=days;d++) cells.push(d)
-    return cells
-  }
-
   if (loading) return <div className="text-center py-10 text-3xl animate-spin">⚙️</div>
 
   const today = new Date().toISOString().split('T')[0]
@@ -623,141 +609,117 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         </div>
       )}
 
-      {/* Alerts */}
-      <SH label="Alertas" action={<button onClick={()=>onNavigate('machines')} className="text-xs px-2 py-1 rounded-lg" style={{background:'var(--cy)',color:'#000',border:'none',cursor:'pointer',fontFamily:'Sora,system-ui,sans-serif',fontWeight:700}}>Ver Máquinas</button>} />
-      {data.alerts?.length ? (
-        <div className="flex flex-col gap-1.5 mb-3">
-          {data.alerts.map((a:any,i:number)=>(
-            <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl cursor-pointer"
-              style={{border:`1px solid ${a.level==='rd'?'rgba(239,68,68,.4)':'rgba(245,158,11,.35)'}`,background:a.level==='rd'?'rgba(239,68,68,.06)':'rgba(245,158,11,.06)'}}>
-              <span className="text-lg flex-shrink-0">{a.icon}</span>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-semibold truncate">{a.title}</div>
-                <div className="text-xs" style={{color:'var(--t2)'}}>{a.sub}</div>
-              </div>
+      {/* ═══ FAIXAS ROLÁVEIS (estilo Checklist / Saída de Lâmina) ═══ */}
+      {(() => {
+        // wrapper de faixa rolável horizontal, padrão dos painéis novos
+        const Faixa = ({titulo, cor, acao, children}:{titulo:string;cor:string;acao?:any;children:any}) => (
+          <div className="rounded-2xl p-3 mb-3" style={{background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.03))',border:'1px solid var(--bd)',boxShadow:'0 8px 24px -16px rgba(0,0,0,.6)'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'}}>
+              <div style={{fontSize:'10.5px',fontWeight:800,color:cor,textTransform:'uppercase',letterSpacing:'1px'}}>{titulo}</div>
+              {acao}
             </div>
-          ))}
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 p-2.5 rounded-xl mb-3" style={{border:'1px solid rgba(16,185,129,.3)',background:'rgba(16,185,129,.06)'}}>
-          <span className="text-lg">✅</span>
-          <div className="text-xs font-semibold">Tudo em dia!</div>
-        </div>
-      )}
-
-      {/* Pareto */}
-      {data.pareto?.length > 0 && (
-        <>
-          <SH label="Diagrama de Pareto — Top Falhas" action={<button onClick={()=>onNavigate('downtime')} className="text-xs px-2 py-1 rounded-lg" style={{background:'var(--s2)',color:'var(--t2)',border:'1px solid var(--bd)',cursor:'pointer',fontFamily:'Sora,system-ui,sans-serif',fontWeight:700}}>Ver Paradas</button>} />
-          <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
-            {data.pareto.map(([name,count]:any, i:number) => {
-              const max = data.pareto[0][1]
-              const pct = Math.round(count/max*100)
-              const colors = ['var(--rd)','var(--am)','var(--cy)','var(--gn)','var(--t2)']
-              return (
-                <div key={name} className="mb-2">
-                  <div className="flex items-center justify-between mb-1">
-                    <div className="text-xs">{i+1}. {name}</div>
-                    <div className="text-xs font-bold" style={{color:colors[i]}}>{count}x</div>
-                  </div>
-                  <div className="h-1.5 rounded-full overflow-hidden" style={{background:'var(--s2)'}}>
-                    <div className="h-full rounded-full transition-all" style={{width:`${pct}%`,background:colors[i]}}/>
-                  </div>
-                </div>
-              )
-            })}
+            {children}
           </div>
-        </>
-      )}
+        )
+        const btn = (txt:string, pg:string) => <button onClick={()=>onNavigate(pg)} style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'9px',padding:'5px 10px',fontSize:'11px',fontWeight:700,color:'var(--cy)',cursor:'pointer'}}>{txt}</button>
+        const Row = ({children}:{children:any}) => <div style={{display:'flex',gap:'10px',overflowX:'auto',paddingBottom:'6px'}}>{children}</div>
+        const Card = ({cor,onClick,children}:{cor:string;onClick?:any;children:any}) => (
+          <div onClick={onClick} className="rounded-2xl" style={{flex:'0 0 auto',minWidth:'210px',maxWidth:'250px',position:'relative',overflow:'hidden',padding:'11px 12px',cursor:onClick?'pointer':'default',
+            background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border:'1px solid var(--bd)',boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
+            <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:cor}} />
+            {children}
+          </div>
+        )
+        const osAbertas = (data.osAll||[]).filter((o:any)=>o.status==='open'||o.status==='progress')
+          .sort((a:any,b:any)=>{
+            const la = a.due_date&&a.due_date<today?0:1, lb = b.due_date&&b.due_date<today?0:1
+            return la-lb || String(b.open_date||'').localeCompare(String(a.open_date||''))
+          })
+        return (
+          <>
+            {/* Alertas */}
+            <Faixa titulo={`🚨 Alertas (${data.alerts?.length||0})`} cor="#ef4444" acao={btn('Ver Máquinas','machines')}>
+              {data.alerts?.length ? (
+                <Row>
+                  {data.alerts.map((a:any,i:number)=>(
+                    <Card key={i} cor={a.level==='rd'?'#ef4444':'#f59e0b'}>
+                      <div style={{fontSize:'18px',marginBottom:'2px'}}>{a.icon}</div>
+                      <div style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',lineHeight:1.25}}>{a.title}</div>
+                      <div style={{fontSize:'10.5px',color:'var(--t3)',marginTop:'3px'}}>{a.sub}</div>
+                    </Card>
+                  ))}
+                </Row>
+              ) : <div style={{fontSize:'12px',color:'#16a34a',fontWeight:700}}>✅ Tudo em dia!</div>}
+            </Faixa>
 
-      {/* Calendar OS */}
-      <div className="flex items-center justify-between mb-2">
-        <SH label="Calendário de OS" />
-        <div className="flex items-center gap-2">
-          <button onClick={()=>setCalMonth(m=>{const d=new Date(m);d.setMonth(d.getMonth()-1);return d})} style={{background:'none',border:'none',color:'var(--t2)',cursor:'pointer',fontSize:'16px'}}>‹</button>
-          <span className="text-xs font-bold" style={{color:'var(--t1)'}}>{MFULL[calMonth.getMonth()]} {calMonth.getFullYear()}</span>
-          <button onClick={()=>setCalMonth(m=>{const d=new Date(m);d.setMonth(d.getMonth()+1);return d})} style={{background:'none',border:'none',color:'var(--t2)',cursor:'pointer',fontSize:'16px'}}>›</button>
-        </div>
-      </div>
-      <div className="rounded-xl overflow-hidden mb-3" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
-        <div className="grid grid-cols-7">
-          {['D','S','T','Q','Q','S','S'].map((d,i)=>(
-            <div key={i} className="text-center py-1.5 text-xs font-bold" style={{color:'var(--t3)',borderBottom:'1px solid var(--bd)'}}>{d}</div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7">
-          {calDays().map((day,i)=>{
-            if (!day) return <div key={i} className="p-1 min-h-8"/>
-            const ds = `${calMonth.getFullYear()}-${String(calMonth.getMonth()+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`
-            const dayOS = getOSForDate(ds)
-            const isToday = ds === today
-            return (
-              <div key={i} onClick={()=>dayOS.length&&onNavigate('os')} className="p-1 min-h-8 text-center" style={{borderRight:'1px solid var(--bd)',borderBottom:'1px solid var(--bd)',cursor:dayOS.length?'pointer':'default',background:isToday?'rgba(0,212,255,.08)':'transparent'}}>
-                <div className="text-xs mb-0.5" style={{color:isToday?'var(--cy)':'var(--t2)',fontWeight:isToday?700:400}}>{day}</div>
-                {dayOS.slice(0,2).map((o:any,j:number)=>(
-                  <div key={j} className="w-full h-1 rounded-sm mb-0.5" style={{background:o.status==='done'?'var(--gn)':o.status==='progress'?'var(--am)':'var(--cy)'}}/>
-                ))}
-                {dayOS.length>2&&<div style={{fontSize:'7px',color:'var(--t3)'}}>+{dayOS.length-2}</div>}
-              </div>
-            )
-          })}
-        </div>
-      </div>
+            {/* OS Abertas */}
+            <Faixa titulo={`📋 OS abertas (${osAbertas.length})`} cor="#38bdf8" acao={btn('+ Nova OS','os')}>
+              {osAbertas.length ? (
+                <Row>
+                  {osAbertas.map((o:any)=>{
+                    const st=STATUS_INFO[o.status]||STATUS_INFO.open
+                    const late=o.due_date&&o.due_date<today&&o.status!=='done'
+                    return (
+                      <Card key={o.id} cor={late?'#ef4444':'#38bdf8'} onClick={()=>onNavigate('os')}>
+                        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'6px'}}>
+                          <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)'}}>{late?'🔴 ':''}{o.number}</div>
+                          <span style={{fontSize:'8.5px',fontWeight:700,color:st.color,border:`1px solid ${st.color}`,borderRadius:'5px',padding:'1px 5px',whiteSpace:'nowrap'}}>{st.label}</span>
+                        </div>
+                        <div style={{fontSize:'12px',color:'var(--t1)',marginTop:'3px',lineHeight:1.25}}>{o.title}</div>
+                        <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'4px'}}>⚙️ {o.machine_name||'—'}{o.due_date?` · vence ${fmtD(o.due_date)}`:''}</div>
+                        {o.priority&&<div style={{fontSize:'9.5px',color:'var(--t3)',marginTop:'1px'}}>Prioridade: {o.priority}</div>}
+                      </Card>
+                    )
+                  })}
+                </Row>
+              ) : <Empty icon="📋" text="Nenhuma OS aberta" />}
+            </Faixa>
 
-      {/* Today's OS */}
-      <SH label="OS de Hoje" action={
-        <div className="flex gap-1.5">
-          {todayIsWeekend&&<button onClick={()=>onNavigate('os')} className="text-xs px-2 py-1 rounded-lg" style={{background:'rgba(167,139,250,.2)',color:'#a78bfa',border:'1px solid rgba(167,139,250,.4)',cursor:'pointer',fontFamily:'Sora,system-ui,sans-serif',fontWeight:700}}>🗓️ Fim Sem.</button>}
-          <button onClick={()=>onNavigate('os')} className="text-xs px-2 py-1 rounded-lg" style={{background:'var(--cy)',color:'#000',border:'none',cursor:'pointer',fontFamily:'Sora,system-ui,sans-serif',fontWeight:700}}>+ Nova OS</button>
-        </div>
-      } />
-      {data.recentOS?.length ? (
-        <div className="flex flex-col gap-1.5 mb-3">
-          {data.recentOS.map((o:any)=>{
-            const st=STATUS_INFO[o.status]||STATUS_INFO.open
-            const late=o.due_date&&o.due_date<today&&o.status!=='done'
-            return (
-              <div key={o.id} onClick={()=>onNavigate('os')} className="flex items-center gap-2 p-2.5 rounded-xl cursor-pointer" style={{background:'var(--s1)',border:`1px solid ${late?'rgba(239,68,68,.4)':'var(--bd)'}`}}>
-                <span className="text-base">{late?'🔴':'📋'}</span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-semibold truncate">{o.number} — {o.title}</div>
-                  <div className="text-xs" style={{color:'var(--t2)'}}>⚙️ {o.machine_name||'—'} · <span style={{color:st.color}}>{st.label}</span></div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      ) : <Empty icon="📋" text="Nenhuma OS para hoje" />}
+            {/* Tarefas de hoje */}
+            <Faixa titulo={`✅ Tarefas de hoje (${data.todayTasks?.length||0})`} cor="#22c55e" acao={btn('+ Nova','tasks')}>
+              {data.todayTasks?.length ? (
+                <Row>
+                  {data.todayTasks.map((t:any)=>(
+                    <Card key={t.id} cor={t.done?'#22c55e':'#8a94a3'}>
+                      <div style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',textDecoration:t.done?'line-through':'',opacity:t.done?.6:1,lineHeight:1.25}}>{t.done?'✓ ':''}{t.title}</div>
+                      {t.owner_name&&<div style={{fontSize:'10px',color:'var(--t3)',marginTop:'4px'}}>👤 {t.owner_name}</div>}
+                    </Card>
+                  ))}
+                </Row>
+              ) : <Empty icon="✅" text="Nenhuma tarefa hoje" />}
+            </Faixa>
 
-      {/* Today's tasks */}
-      <SH label="Tarefas de Hoje" action={<button onClick={()=>onNavigate('tasks')} className="text-xs px-2 py-1 rounded-lg" style={{background:'var(--cy)',color:'#000',border:'none',cursor:'pointer',fontFamily:'Sora,system-ui,sans-serif',fontWeight:700}}>+ Nova</button>} />
-      {data.todayTasks?.length ? (
-        <div className="flex flex-col gap-1.5 mb-3">
-          {data.todayTasks.map((t:any)=>(
-            <div key={t.id} className="flex items-center gap-2 p-2.5 rounded-xl" style={{background:'var(--s1)',border:'1px solid var(--bd)',opacity:t.done?.6:1}}>
-              <div className="w-5 h-5 rounded-md flex items-center justify-center text-xs" style={{background:t.done?'var(--gn)':'transparent',border:`2px solid ${t.done?'var(--gn)':'var(--bd2)'}`,color:'#fff',flexShrink:0}}>{t.done&&'✓'}</div>
-              <div className="text-xs font-medium flex-1 truncate" style={{textDecoration:t.done?'line-through':''}}>{t.title}</div>
-              {t.owner_name&&<div className="text-xs" style={{color:'var(--t3)'}}>👤 {t.owner_name}</div>}
-            </div>
-          ))}
-        </div>
-      ) : <Empty icon="✅" text="Nenhuma tarefa hoje" />}
+            {/* Pareto — top falhas (mantido, mas enxuto) */}
+            {data.pareto?.length > 0 && (
+              <Faixa titulo="📉 Top falhas por máquina" cor="#f59e0b" acao={btn('Ver Paradas','downtime')}>
+                <Row>
+                  {data.pareto.map(([name,count]:any,i:number)=>(
+                    <Card key={name} cor={['#ef4444','#f59e0b','#38bdf8','#22c55e','#8a94a3'][i]}>
+                      <div style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)'}}>{i+1}. {name}</div>
+                      <div style={{fontSize:'18px',fontWeight:800,color:['#ef4444','#f59e0b','#38bdf8','#22c55e','#8a94a3'][i],marginTop:'2px'}}>{count}<span style={{fontSize:'11px',color:'var(--t3)'}}> falhas</span></div>
+                    </Card>
+                  ))}
+                </Row>
+              </Faixa>
+            )}
 
-      {/* Recent maintenance */}
-      <SH label="Últimas Manutenções" action={<button onClick={()=>onNavigate('pm')} className="text-xs px-2 py-1 rounded-lg" style={{background:'var(--s2)',color:'var(--t2)',border:'1px solid var(--bd)',cursor:'pointer',fontFamily:'Sora,system-ui,sans-serif',fontWeight:700}}>Ver MP</button>} />
-      {data.recentMaint?.length ? (
-        <div className="flex flex-col gap-1.5">
-          {data.recentMaint.map((m:any)=>(
-            <div key={m.id} className="flex items-center gap-2 p-2.5 rounded-xl" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
-              <span className="text-base">🔧</span>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-semibold truncate">{m.machine_name||'Máquina'} — {m.type}</div>
-                <div className="text-xs" style={{color:'var(--t2)'}}>👤 {m.resp} · 📅 {fmtD(m.date)}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : <Empty icon="🔧" text="Nenhuma manutenção registrada" />}
+            {/* Últimas manutenções */}
+            <Faixa titulo="🔧 Últimas manutenções" cor="#a78bfa" acao={btn('Ver MP','pm')}>
+              {data.recentMaint?.length ? (
+                <Row>
+                  {data.recentMaint.map((m:any)=>(
+                    <Card key={m.id} cor="#a78bfa">
+                      <div style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',lineHeight:1.25}}>{m.machine_name||'Máquina'}</div>
+                      <div style={{fontSize:'11px',color:'var(--t1)',marginTop:'2px'}}>{m.type}</div>
+                      <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'4px'}}>👤 {m.resp} · 📅 {fmtD(m.date)}</div>
+                    </Card>
+                  ))}
+                </Row>
+              ) : <Empty icon="🔧" text="Nenhuma manutenção registrada" />}
+            </Faixa>
+          </>
+        )
+      })()}
     </div>
   )
 }
