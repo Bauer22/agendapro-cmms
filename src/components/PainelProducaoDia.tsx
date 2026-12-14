@@ -128,41 +128,53 @@ export default function PainelProducaoDia() {
 
   // Gráfico de barras em HTML/flex (não SVG): altura fixa em px, idêntico no
   // desktop e no celular, sem distorção. Cada barra tem número em cima e dia embaixo.
-  const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false, onBarClick, selDia}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean;onBarClick?:(dia:string)=>void;selDia?:string}) => {
+  const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false, onBarClick, selDia, renderDetalhe}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean;onBarClick?:(dia:string)=>void;selDia?:string;renderDetalhe?:(dia:string)=>React.ReactNode}) => {
     const max = Math.max(1, ...dados.map(valorDe))
     const alturaBarras = compacto ? 46 : 150   // px da área das barras
     const scrollRef = useRef<HTMLDivElement|null>(null)
     // já abre mostrando o dia de hoje (extremo direito)
     useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollLeft = el.scrollWidth }, [dados.length])
+    const idxSel = selDia ? dados.findIndex(d=>d.dia===selDia) : dados.length-1
+    const COLW = 52, GAP = 6
     return (
       <div ref={scrollRef} style={{overflowX:'auto',overflowY:'hidden',WebkitOverflowScrolling:'touch',
         scrollbarWidth:'thin',paddingBottom:'4px'}}>
-        <div style={{display:'flex',alignItems:'flex-end',gap:'6px',height:`${alturaBarras+48}px`,
-          padding:'0 2px', width:'max-content', minWidth:'100%'}}>
-          {dados.map((d,i)=>{
-            const v = valorDe(d)
-            const h = v>0 ? Math.max(4, (v/max)*alturaBarras) : 0
-            const subTxt = (v>0 && sub) ? sub(d) : ''
-            const hoje = i===dados.length-1
-            const sel = selDia && d.dia===selDia
-            const destaque = sel || (!selDia && hoje)
-            return (
-              <div key={i} onClick={()=> onBarClick && onBarClick(d.dia)}
-                style={{flex:'0 0 auto',width:'52px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%',cursor: onBarClick?'pointer':'default'}}>
-                {/* rótulos no topo — metragem em cima, renda centralizada logo abaixo */}
-                <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',textAlign:'center',lineHeight:1.15,marginBottom:'4px',height:'32px',width:'100%'}}>
-                  {v>0 && <span style={{fontSize:'11.5px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{fmt(d)}</span>}
-                  {subTxt && <span style={{fontSize:'8.5px',fontWeight:700,color:'#a78bfa',whiteSpace:'nowrap',marginTop:'1px'}}>{subTxt}</span>}
+        <div style={{width:'max-content', minWidth:'100%'}}>
+          <div style={{display:'flex',alignItems:'flex-end',gap:`${GAP}px`,height:`${alturaBarras+48}px`,padding:'0 2px'}}>
+            {dados.map((d,i)=>{
+              const v = valorDe(d)
+              const h = v>0 ? Math.max(4, (v/max)*alturaBarras) : 0
+              const subTxt = (v>0 && sub) ? sub(d) : ''
+              const hoje = i===dados.length-1
+              const sel = selDia && d.dia===selDia
+              const destaque = sel || (!selDia && hoje)
+              return (
+                <div key={i} onClick={()=> onBarClick && onBarClick(d.dia)}
+                  style={{flex:'0 0 auto',width:`${COLW}px`,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%',cursor: onBarClick?'pointer':'default'}}>
+                  <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',textAlign:'center',lineHeight:1.15,marginBottom:'4px',height:'32px',width:'100%'}}>
+                    {v>0 && <span style={{fontSize:'11.5px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{fmt(d)}</span>}
+                    {subTxt && <span style={{fontSize:'8.5px',fontWeight:700,color:'#a78bfa',whiteSpace:'nowrap',marginTop:'1px'}}>{subTxt}</span>}
+                  </div>
+                  <div title={`${labelDia(d.dia)}: ${fmt(d)}`} style={{width:'34px',height:`${h}px`,borderRadius:'5px 5px 0 0',
+                    background:`linear-gradient(180deg,${cor},${cor}66)`, boxShadow:h>0?`0 0 10px ${cor}44`:'none',transition:'height .3s',
+                    outline: destaque?`2px solid ${cor}`:'none', outlineOffset:'1px'}}/>
+                  <div style={{fontSize:'9.5px',color: destaque?'var(--t1)':'var(--t3)',fontWeight: destaque?700:400,marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
                 </div>
-                {/* barra */}
-                <div title={`${labelDia(d.dia)}: ${fmt(d)}`} style={{width:'34px',height:`${h}px`,borderRadius:'5px 5px 0 0',
-                  background:`linear-gradient(180deg,${cor},${cor}66)`, boxShadow:h>0?`0 0 10px ${cor}44`:'none',transition:'height .3s',
-                  outline: destaque?`2px solid ${cor}`:'none', outlineOffset:'1px'}}/>
-                {/* dia */}
-                <div style={{fontSize:'9.5px',color: destaque?'var(--t1)':'var(--t3)',fontWeight: destaque?700:400,marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
+              )
+            })}
+          </div>
+          {/* Detalhamento logo ABAIXO da barra selecionada, dentro do gráfico */}
+          {renderDetalhe && idxSel>=0 && (
+            <div style={{display:'flex',marginTop:'2px'}}>
+              <div style={{flex:'0 0 auto', width:`${idxSel*(COLW+GAP)}px`}} />
+              <div style={{position:'relative'}}>
+                {/* seta apontando para a barra */}
+                <div style={{width:0,height:0,borderLeft:'7px solid transparent',borderRight:'7px solid transparent',
+                  borderBottom:`7px solid ${cor}`, marginLeft:`${(COLW-14)/2}px`}} />
+                {renderDetalhe(selDia || dados[idxSel]?.dia)}
               </div>
-            )
-          })}
+            </div>
+          )}
         </div>
       </div>
     )
@@ -208,39 +220,37 @@ export default function PainelProducaoDia() {
 
       {/* Gráfico produção semanal */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 30 dias (toque num dia p/ ver os tipos)</div>
-      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" onBarClick={(dia)=>setDiaSel(dia)} selDia={diaSel} />
-
-      {/* Detalhamento por tipo do DIA SELECIONADO (clicável no gráfico) */}
-      {(() => {
-        const ORD: Record<string,number> = { capa:0, capinha:1, retalho:2, aproveitamento:3 }
-        const LBL: Record<string,string> = { capa:'Capa', capinha:'Miolo', retalho:'Retalho', aproveitamento:'Aproveit.' }
-        const COR: Record<string,string> = { capa:'#2f9e5a', capinha:'#3b82f6', retalho:'#e8a21c', aproveitamento:'#8b5cf6' }
-        const mapaDia = tiposPorDia[diaSel] || {}
-        const linhas = Object.entries(mapaDia)
-          .map(([k,m])=>{ const [tipo,esp]=k.split('|'); return { tipo, esp, m:Number(m)||0 } })
-          .filter(x=>x.m>0)
-          .sort((a,b)=> (ORD[a.tipo]??9)-(ORD[b.tipo]??9) || (Number(a.esp)||0)-(Number(b.esp)||0))
-        const rot = diaSel ? diaSel.split('-').reverse().join('/') : ''
-        return (
-          <div style={{marginTop:'10px',marginBottom:'6px',padding:'10px 12px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
-            <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>Produzido por tipo — {rot||'—'}</div>
-            {linhas.length===0 ? (
-              <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem produção lançada neste dia.</div>
-            ) : (
-              <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
-                {linhas.map((x,i)=>(
-                  <div key={i} style={{display:'flex',alignItems:'center',gap:'6px',background:'var(--s1)',border:`1px solid var(--bd)`,borderRadius:'10px',padding:'6px 10px'}}>
-                    <span style={{width:'8px',height:'8px',borderRadius:'50%',background:COR[x.tipo]||'#888',display:'inline-block'}} />
-                    <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)'}}>{LBL[x.tipo]||x.tipo}</span>
-                    {x.esp && <span style={{fontSize:'11px',color:'var(--t3)'}}>{x.esp}mm</span>}
-                    <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e'}}>{x.m.toFixed(3)} m³</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )
-      })()}
+      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" onBarClick={(dia)=>setDiaSel(dia)} selDia={diaSel}
+        renderDetalhe={(dia:string)=>{
+          const ORD: Record<string,number> = { capa:0, capinha:1, retalho:2, aproveitamento:3 }
+          const LBL: Record<string,string> = { capa:'Capa', capinha:'Miolo', retalho:'Retalho', aproveitamento:'Aproveit.' }
+          const COR: Record<string,string> = { capa:'#2f9e5a', capinha:'#3b82f6', retalho:'#e8a21c', aproveitamento:'#8b5cf6' }
+          const mapaDia = tiposPorDia[dia] || {}
+          const linhas = Object.entries(mapaDia)
+            .map(([k,m])=>{ const [tipo,esp]=k.split('|'); return { tipo, esp, m:Number(m)||0 } })
+            .filter(x=>x.m>0)
+            .sort((a,b)=> (ORD[a.tipo]??9)-(ORD[b.tipo]??9) || (Number(a.esp)||0)-(Number(b.esp)||0))
+          const rot = dia ? dia.split('-').reverse().join('/') : ''
+          return (
+            <div style={{padding:'9px 11px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)',width:'max-content',maxWidth:'min(92vw,640px)'}}>
+              <div style={{fontSize:'9px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'7px'}}>Produzido por tipo — {rot}</div>
+              {linhas.length===0 ? (
+                <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem produção lançada neste dia.</div>
+              ) : (
+                <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
+                  {linhas.map((x,i)=>(
+                    <div key={i} style={{display:'flex',alignItems:'center',gap:'6px',background:'var(--s1)',border:`1px solid var(--bd)`,borderRadius:'10px',padding:'6px 10px'}}>
+                      <span style={{width:'8px',height:'8px',borderRadius:'50%',background:COR[x.tipo]||'#888',display:'inline-block'}} />
+                      <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)'}}>{LBL[x.tipo]||x.tipo}</span>
+                      {x.esp && <span style={{fontSize:'11px',color:'var(--t3)'}}>{x.esp}mm</span>}
+                      <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e'}}>{x.m.toFixed(3)} m³</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        }} />
 
       {/* Gráfico tempo médio entre pacotes */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — últimos 30 dias</div>
