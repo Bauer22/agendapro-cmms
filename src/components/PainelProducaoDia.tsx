@@ -20,6 +20,7 @@ function labelDia(iso:string){ const [,,dd]=iso.split('-'); const dt=new Date(is
 
 export default function PainelProducaoDia() {
   const [pacotesHoje, setPacotesHoje] = useState<any[]>([])
+  const [tiposHoje, setTiposHoje] = useState<Record<string,number>>({})
   const [semana, setSemana] = useState<any[]>([])   // {dia, total_m3, media_min}
   const [ultima, setUltima] = useState<Date|null>(null)
   const [loading, setLoading] = useState(true)
@@ -43,6 +44,23 @@ export default function PainelProducaoDia() {
       supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date',iniMes).lte('prod_date',hoje),
     ])
     setPacotesHoje(ph.data||[])
+
+    // ── Tipos produzidos hoje (da própria aba Pacotes: producao_pacotes) ──
+    // agrupa por tipo + espessura. Capa/Miolo: espessura em metros → ×1000 = mm.
+    // Retalho leva -10% (mesma regra do romaneio).
+    {
+      const mapa: Record<string, number> = {}
+      ;(ph.data||[]).forEach((p:any)=>{
+        const tipo = p.tipo || 'capa'
+        const temEsp = (tipo==='capa'||tipo==='capinha')
+        const espMm = temEsp && p.espessura ? String(+(Number(p.espessura)*1000).toFixed(1)) : ''
+        const chave = `${tipo}|${espMm}`
+        let m = Number(p.volume_m3)||0
+        if (tipo==='retalho') m = m * 0.9
+        mapa[chave] = (mapa[chave]||0) + m
+      })
+      setTiposHoje(mapa)
+    }
 
     // ── Totais do mês ──
     const mesProd = (pm.data||[]).reduce((s:number,p:any)=>s+(+p.volume_m3||0),0)
@@ -175,6 +193,33 @@ export default function PainelProducaoDia() {
           </div>
         ))}
       </div>
+
+      {/* Detalhamento por tipo produzido HOJE (espessura + m³) */}
+      {(() => {
+        const ORD: Record<string,number> = { capa:0, capinha:1, retalho:2, aproveitamento:3 }
+        const LBL: Record<string,string> = { capa:'Capa', capinha:'Miolo', retalho:'Retalho', aproveitamento:'Aproveit.' }
+        const COR: Record<string,string> = { capa:'#2f9e5a', capinha:'#3b82f6', retalho:'#e8a21c', aproveitamento:'#8b5cf6' }
+        const linhas = Object.entries(tiposHoje)
+          .map(([k,m])=>{ const [tipo,esp]=k.split('|'); return { tipo, esp, m:Number(m)||0 } })
+          .filter(x=>x.m>0)
+          .sort((a,b)=> (ORD[a.tipo]??9)-(ORD[b.tipo]??9) || (Number(a.esp)||0)-(Number(b.esp)||0))
+        if (!linhas.length) return null
+        return (
+          <div style={{marginBottom:'14px'}}>
+            <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produzido hoje por tipo</div>
+            <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
+              {linhas.map((x,i)=>(
+                <div key={i} style={{display:'flex',alignItems:'center',gap:'6px',background:'var(--s2)',border:`1px solid var(--bd)`,borderRadius:'10px',padding:'6px 10px'}}>
+                  <span style={{width:'8px',height:'8px',borderRadius:'50%',background:COR[x.tipo]||'#888',display:'inline-block'}} />
+                  <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)'}}>{LBL[x.tipo]||x.tipo}</span>
+                  {x.esp && <span style={{fontSize:'11px',color:'var(--t3)'}}>{x.esp}mm</span>}
+                  <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e'}}>{x.m.toFixed(3)} m³</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Gráfico produção semanal */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 30 dias (role p/ ver anteriores)</div>
