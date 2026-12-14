@@ -13,6 +13,8 @@ const DIAS_HIST = 30   // dias de histórico no gráfico (role para a esquerda p
 // ═══════════════════════════════════════════════════════════════
 
 const m3fmt = (v:number) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
+// volume do pacote com o desconto do retalho (-10%) já aplicado — usado em todos os totais
+const volDesc = (p:any) => { const m = Number(p.volume_m3)||0; return (p.categoria==='retalho') ? m*0.9 : m }
 const REFRESH_MS = 5 * 60 * 1000
 
 function diaISO(d:Date){ return d.toISOString().split('T')[0] }
@@ -41,7 +43,7 @@ export default function PainelProducaoDia() {
       // renda do dia = tanque ÷ produzido (production_records)
       supabase.from('production_records').select('prod_date,tank_m3,produced_m3').gte('prod_date',ini).lte('prod_date',hoje),
       // produção do mês (m³)
-      supabase.from('producao_pacotes').select('volume_m3').gte('dia',iniMes).lte('dia',hoje),
+      supabase.from('producao_pacotes').select('categoria,volume_m3').gte('dia',iniMes).lte('dia',hoje),
       // renda do mês (soma tanque ÷ soma produzido no mês)
       supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date',iniMes).lte('prod_date',hoje),
     ])
@@ -71,7 +73,7 @@ export default function PainelProducaoDia() {
     }
 
     // ── Totais do mês ──
-    const mesProd = (pm.data||[]).reduce((s:number,p:any)=>s+(+p.volume_m3||0),0)
+    const mesProd = (pm.data||[]).reduce((s:number,p:any)=>s+volDesc(p),0)
     let mTank=0, mProd=0
     ;(prm.data||[]).forEach((r:any)=>{ mTank+=(+r.tank_m3||0); mProd+=(+r.produced_m3||0) })
     setMesM3(mesProd)
@@ -91,7 +93,7 @@ export default function PainelProducaoDia() {
     ;(ps.data||[]).forEach((p:any)=>{
       const k=p.dia
       if(!byDia[k]) byDia[k]={total:0,times:[]}
-      byDia[k].total += (+p.volume_m3||0)
+      byDia[k].total += volDesc(p)
       if(p.created_at) byDia[k].times.push(new Date(p.created_at).getTime())
     })
     const dias:any[]=[]
@@ -122,7 +124,7 @@ export default function PainelProducaoDia() {
 
   // KPIs do dia
   const qtd = pacotesHoje.length
-  const totalM3 = pacotesHoje.reduce((s,p)=>s+(+p.volume_m3||0),0)
+  const totalM3 = pacotesHoje.reduce((s,p)=>s+volDesc(p),0)
   const times = pacotesHoje.filter(p=>p.created_at).map(p=>new Date(p.created_at).getTime()).sort((a,b)=>a-b)
   const mediaMin = times.length>1 ? ((times[times.length-1]-times[0])/60000)/(times.length-1) : null
 
