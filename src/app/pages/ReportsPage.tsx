@@ -416,13 +416,14 @@ export default function ReportsPage({ profile, can }: Props) {
         y += 25
         doc.setTextColor(20,20,20)
 
+        // Totais de compras (fora do if, para usar também na Conta Corrente)
+        const totCompraT = compras.reduce((s:number,c:any)=>s+(+c.weight_tons||0),0)
+        const totCompraV = compras.reduce((s:number,c:any)=>s+(+c.total_value||0),0)
         // ── Seção 1: Compras (detalhado) — só se houver compras ──
         if (compras.length > 0) {
           if (y > 250) { doc.addPage(); y = 20 }
           doc.setFontSize(11); doc.setTextColor(0,212,255)
           doc.text(`Compras (${compras.length})`, 12, y)
-          const totCompraT = compras.reduce((s:number,c:any)=>s+(+c.weight_tons||0),0)
-          const totCompraV = compras.reduce((s:number,c:any)=>s+(+c.total_value||0),0)
           autoTable(doc, {
             startY: y+3,
             head: [['Data','Fornecedor','Motorista','Placa','Peso (t)','Valor/t','Hora Desc.','Valor Total']],
@@ -434,13 +435,13 @@ export default function ReportsPage({ profile, can }: Props) {
                 c.supplier_name||parceiroNome||'—',
                 c.driver||'—',
                 c.plate||c.truck_plate||'—',
-                peso.toFixed(2),
+                peso.toFixed(3),
                 `R$ ${fmtR(vlrT)}`,
                 c.unload_time ? String(c.unload_time).slice(0,5) : '—',
                 `R$ ${fmtR(c.total_value||0)}`
               ]
             }),
-            foot: [['','','','','TOTAL '+totCompraT.toFixed(2)+' t','','', 'R$ '+fmtR(totCompraV)]],
+            foot: [['','','','','TOTAL '+totCompraT.toFixed(3)+' t','','', 'R$ '+fmtR(totCompraV)]],
             styles: { fontSize:7, cellPadding:2 },
             headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
             footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
@@ -463,10 +464,10 @@ export default function ReportsPage({ profile, can }: Props) {
             body: vendas.map((v:any)=>{
               const ton = +v.weight_tons||0
               const val = +v.total_value||0
-              return [fmtD(v.sale_date), v.invoice||v.nota||'—', v.product_name||'—', ton.toFixed(2), `R$ ${fmtR(val)}`,
+              return [fmtD(v.sale_date), v.invoice||v.nota||'—', v.product_name||'—', ton.toFixed(3), `R$ ${fmtR(val)}`,
                 ton>0 ? 'R$ '+fmtR(val/ton) : '—', v.driver||'—', v.plate||'—']
             }),
-            foot: [['','','TOTAL', totVendaT.toFixed(2)+' t', 'R$ '+fmtR(totVendaV), totVendaT>0?'R$ '+fmtR(mediaVendaTon):'—', '', '']],
+            foot: [['','','TOTAL', totVendaT.toFixed(3)+' t', 'R$ '+fmtR(totVendaV), totVendaT>0?'R$ '+fmtR(mediaVendaTon):'—', '', '']],
             styles: { fontSize:7, cellPadding:2 },
             headStyles: { fillColor:[6,13,26], textColor:[255,255,255] },
             footStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold' },
@@ -488,11 +489,11 @@ export default function ReportsPage({ profile, can }: Props) {
             head: [['Data','NF Compl.','Romaneio','Ton','Vlr Unit','Valor Total']],
             body: nfComplementares.map((n:any)=>[
               fmtD(n.data), n.nf_numero||'—', String(n.romaneio_num||'—'),
-              n.tonelada?(+n.tonelada).toFixed(2):'—',
+              n.tonelada?(+n.tonelada).toFixed(3):'—',
               n.valor_unit?('R$ '+fmtR(+n.valor_unit)):'—',
               'R$ '+fmtR(+n.valor_total||0),
             ]),
-            foot: [['','','TOTAL', totNfcT.toFixed(2)+' t', '', 'R$ '+fmtR(totNfcV)]],
+            foot: [['','','TOTAL', totNfcT.toFixed(3)+' t', '', 'R$ '+fmtR(totNfcV)]],
             styles: { fontSize:7, cellPadding:2 },
             headStyles: { fillColor:[88,28,135], textColor:[255,255,255] },
             footStyles: { fillColor:[88,28,135], textColor:[255,255,255], fontStyle:'bold' },
@@ -597,10 +598,10 @@ export default function ReportsPage({ profile, can }: Props) {
               f.nf||'—',
               f.cliente,
               'R$ ' + f.valor.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),
-              f.ton.toFixed(2) + ' t',
+              f.ton.toFixed(3) + ' t',
               f.ton>0 ? 'R$ ' + (f.valor/f.ton).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—',
             ]),
-            foot: [['TOTAL','','','R$ ' + totFreteVal.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), totFreteTon.toFixed(2)+' t', 'R$ '+mediaFreteTon.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})]],
+            foot: [['TOTAL','','','R$ ' + totFreteVal.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}), totFreteTon.toFixed(3)+' t', 'R$ '+mediaFreteTon.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})]],
             styles: { fontSize:7, cellPadding:2 },
             headStyles: { fillColor:[245,158,11], textColor:[255,255,255] },
             footStyles: { fillColor:[245,158,11], textColor:[255,255,255], fontStyle:'bold' },
@@ -619,7 +620,10 @@ export default function ReportsPage({ profile, can }: Props) {
           const freteDev = +saldo.frete_devido||0
           const fretePg  = +saldo.frete_pago||0
           const totalFretes = freteDev + fretePg
+          // Compras que compõem o saldo: usa o valor da view se existir, senão o total real da tabela de compras
+          const comprasCC = (saldo.total_compras != null) ? (+saldo.total_compras||0) : totCompraV
           const linhasCC: [string,string][] = [
+            ['Total de compras (madeira)', 'R$ '+fmtR(comprasCC)],
             ['Total de vendas', 'R$ '+fmtR(+saldo.total_vendas||0)],
             ['Total de recebimentos', 'R$ '+fmtR(+saldo.total_recebido||0)],
             ['Total de fretes', 'R$ '+fmtR(totalFretes)],
