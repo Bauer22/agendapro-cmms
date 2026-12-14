@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, lazy, Suspense } from 'react'
 import { supabase } from '@/lib/supabase'
 import type { UserProfile } from '@/types'
 import { ROLES, ROLE_MODULES } from '@/lib/utils'
