@@ -34,52 +34,52 @@ const IC = {
 }
 
 // ─── Lazy page imports ──────────────────────────────────────────────────────
-import DashPage    from '@/app/pages/DashPage'
-import OSPage      from '@/app/pages/OSPage'
-import MachPage    from '@/app/pages/MachPage'
-import MaintPage   from '@/app/pages/MaintPage'
-import PMPage      from '@/app/pages/PMPage'
-import TasksPage   from '@/app/pages/TasksPage'
-import PartsPage   from '@/app/pages/PartsPage'
-import SuppPage    from '@/app/pages/SuppPage'
-import ReportsPage from '@/app/pages/ReportsPage'
-import UsersPage   from '@/app/pages/UsersPage'
-import SettPage    from '@/app/pages/SettPage'
-import ConfigPage  from '@/app/pages/ConfigPage'
+const DashPage = lazy(() => import('@/app/pages/DashPage'))
+const OSPage = lazy(() => import('@/app/pages/OSPage'))
+const MachPage = lazy(() => import('@/app/pages/MachPage'))
+const MaintPage = lazy(() => import('@/app/pages/MaintPage'))
+const PMPage = lazy(() => import('@/app/pages/PMPage'))
+const TasksPage = lazy(() => import('@/app/pages/TasksPage'))
+const PartsPage = lazy(() => import('@/app/pages/PartsPage'))
+const SuppPage = lazy(() => import('@/app/pages/SuppPage'))
+const ReportsPage = lazy(() => import('@/app/pages/ReportsPage'))
+const UsersPage = lazy(() => import('@/app/pages/UsersPage'))
+const SettPage = lazy(() => import('@/app/pages/SettPage'))
+const ConfigPage = lazy(() => import('@/app/pages/ConfigPage'))
 import LoginPage   from '@/app/pages/LoginPage'
-import FinancePage    from '@/app/pages/FinancePage'
-import QRPage         from '@/app/pages/QRPage'
-import DowntimePage   from '@/app/pages/DowntimePage'
-import SuperAdminPage from '@/app/pages/SuperAdminPage'
-import ChatPage        from '@/app/pages/ChatPage'
-import SchedulingPage  from '@/app/pages/SchedulingPage'
-import DocumentsPage   from '@/app/pages/DocumentsPage'
-import EPIPage         from '@/app/pages/EPIPage'
-import OEEPage         from '@/app/pages/OEEPage'
-import TrainingPage    from '@/app/pages/TrainingPage'
-import AuditPage       from '@/app/pages/AuditPage'
-import EnergyPage      from '@/app/pages/EnergyPage'
-import WoodPage        from '@/app/pages/WoodPage'
-import FretePage       from '@/app/pages/FretePage'
-import CadastrosPage   from '@/app/pages/CadastrosPage'
-import FuelPage        from '@/app/pages/FuelPage'
-import ProductionPage  from '@/app/pages/ProductionPage'
-import GerencialPage   from '@/app/pages/GerencialPage'
-import SalesPage       from '@/app/pages/SalesPage'
-import EstoquePage     from '@/app/pages/EstoquePage'
-import RomaneioLamina  from '@/app/pages/RomaneioLamina'
-import TransportadoraPage from '@/app/pages/TransportadoraPage'
-import PDVPage         from '@/app/pages/PDVPage'
+const FinancePage = lazy(() => import('@/app/pages/FinancePage'))
+const QRPage = lazy(() => import('@/app/pages/QRPage'))
+const DowntimePage = lazy(() => import('@/app/pages/DowntimePage'))
+const SuperAdminPage = lazy(() => import('@/app/pages/SuperAdminPage'))
+const ChatPage = lazy(() => import('@/app/pages/ChatPage'))
+const SchedulingPage = lazy(() => import('@/app/pages/SchedulingPage'))
+const DocumentsPage = lazy(() => import('@/app/pages/DocumentsPage'))
+const EPIPage = lazy(() => import('@/app/pages/EPIPage'))
+const OEEPage = lazy(() => import('@/app/pages/OEEPage'))
+const TrainingPage = lazy(() => import('@/app/pages/TrainingPage'))
+const AuditPage = lazy(() => import('@/app/pages/AuditPage'))
+const EnergyPage = lazy(() => import('@/app/pages/EnergyPage'))
+const WoodPage = lazy(() => import('@/app/pages/WoodPage'))
+const FretePage = lazy(() => import('@/app/pages/FretePage'))
+const CadastrosPage = lazy(() => import('@/app/pages/CadastrosPage'))
+const FuelPage = lazy(() => import('@/app/pages/FuelPage'))
+const ProductionPage = lazy(() => import('@/app/pages/ProductionPage'))
+const GerencialPage = lazy(() => import('@/app/pages/GerencialPage'))
+const SalesPage = lazy(() => import('@/app/pages/SalesPage'))
+const EstoquePage = lazy(() => import('@/app/pages/EstoquePage'))
+const RomaneioLamina = lazy(() => import('@/app/pages/RomaneioLamina'))
+const TransportadoraPage = lazy(() => import('@/app/pages/TransportadoraPage'))
+const PDVPage = lazy(() => import('@/app/pages/PDVPage'))
 import ConnectionBanner from '@/components/ConnectionBanner'
-import AuditLogPage    from '@/app/pages/AuditLogPage'
-import FluxoCaixaPage  from '@/app/pages/FluxoCaixaPage'
-import BIPage          from '@/app/pages/BIPage'
-import PortalCliente   from '@/app/pages/PortalCliente'
-import ChecklistFillPage   from '@/app/pages/ChecklistFillPage'
-import ChecklistConfigPage from '@/app/pages/ChecklistConfigPage'
-import ChecklistPermPage   from '@/app/pages/ChecklistPermPage'
-import ChecklistDashPage   from '@/app/pages/ChecklistDashPage'
-import ManutHorimetroPage  from '@/app/pages/ManutHorimetroPage'
+const AuditLogPage = lazy(() => import('@/app/pages/AuditLogPage'))
+const FluxoCaixaPage = lazy(() => import('@/app/pages/FluxoCaixaPage'))
+const BIPage = lazy(() => import('@/app/pages/BIPage'))
+const PortalCliente = lazy(() => import('@/app/pages/PortalCliente'))
+const ChecklistFillPage = lazy(() => import('@/app/pages/ChecklistFillPage'))
+const ChecklistConfigPage = lazy(() => import('@/app/pages/ChecklistConfigPage'))
+const ChecklistPermPage = lazy(() => import('@/app/pages/ChecklistPermPage'))
+const ChecklistDashPage = lazy(() => import('@/app/pages/ChecklistDashPage'))
+const ManutHorimetroPage = lazy(() => import('@/app/pages/ManutHorimetroPage'))
 import AlertBell       from '@/components/AlertBell'
 
 type Page = 'dashboard'|'os'|'machines'|'pm'|'tasks'|'parts'|'suppliers'|'cadastros'|'fuel'|'production'|'gerencial'|'reports'|'users'|'settings'|'finance'|'qr'|'downtime'|'superadmin'|'chat'|'scheduling'|'documents'|'epi'|'oee'|'training'|'audit'|'energy'|'wood'|'sales'|'config'|'frete'|'estoque'|'transportadora'|'pdv'|'maint'|'romlamina'|'historico'|'fluxo'|'bi'|'cad_clientes'|'cad_fornecedores'|'cad_transp'|'cad_motoristas'|'cad_veiculos'|'chk_fill'|'chk_config'|'chk_perm'|'chk_dash'|'manut_hor'
@@ -251,7 +251,11 @@ export default function App() {
   if (!user) return <LoginPage onLogin={() => {}} />
 
   // Cliente de portal: vê a área separada, não o sistema completo.
-  if (profile?.role === 'cliente') return <PortalCliente profile={profile} onLogout={logout} />
+  if (profile?.role === 'cliente') return (
+    <Suspense fallback={<div style={{display:'flex',alignItems:'center',justifyContent:'center',minHeight:'60vh',color:'#888'}}>⏳ Carregando…</div>}>
+      <PortalCliente profile={profile} onLogout={logout} />
+    </Suspense>
+  )
 
   const now = new Date()
   const DPT = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb']
@@ -560,7 +564,9 @@ export default function App() {
       {/* CONTENT */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden" style={{WebkitOverflowScrolling:'touch',paddingTop:'6px',paddingBottom:'calc(var(--sab) + 24px)'}}>
         <div key={page} className="page-enter p-3 min-h-full">
-          {PageMap[page]}
+          <Suspense fallback={<div style={{display:'flex',alignItems:'center',justifyContent:'center',padding:'40px',color:'var(--t3)',fontSize:'13px'}}>⏳ Carregando…</div>}>
+            {PageMap[page]}
+          </Suspense>
         </div>
       </div>
     </div>
