@@ -271,7 +271,36 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         freteDevido = totFrete - totPago
       } catch {}
 
+      // ═══ COMPARATIVO MÊS ATUAL × MÊS ANTERIOR (termômetro de decisão) ═══
+      // Produção, custo/m³ e renda do mês corrente vs. o mês anterior.
+      let comp:any = null
+      try {
+        const ref = new Date()
+        const iniAtual = new Date(ref.getFullYear(), ref.getMonth(), 1).toISOString().slice(0,10)
+        const iniAnt   = new Date(ref.getFullYear(), ref.getMonth()-1, 1).toISOString().slice(0,10)
+        const fimAnt   = new Date(ref.getFullYear(), ref.getMonth(), 0).toISOString().slice(0,10)
+        const [prodA, prodB, woodA, woodB] = await Promise.all([
+          supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date', iniAtual).lte('prod_date', today),
+          supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date', iniAnt).lte('prod_date', fimAnt),
+          supabase.from('wood_entries').select('total_value').gte('data_entrada', iniAtual).lte('data_entrada', today),
+          supabase.from('wood_entries').select('total_value').gte('data_entrada', iniAnt).lte('data_entrada', fimAnt),
+        ])
+        const sum = (arr:any[],c:string)=> (arr||[]).reduce((s:number,r:any)=>s+(parseFloat(r[c])||0),0)
+        const prodAtual = sum(prodA.data||[],'produced_m3'), prodAnt = sum(prodB.data||[],'produced_m3')
+        const tankAtual = sum(prodA.data||[],'tank_m3'),     tankAnt = sum(prodB.data||[],'tank_m3')
+        const woodAtual = sum(woodA.data||[],'total_value'), woodAnt = sum(woodB.data||[],'total_value')
+        const rendaAtual = prodAtual>0 ? tankAtual/prodAtual : 0, rendaAnt = prodAnt>0 ? tankAnt/prodAnt : 0
+        const custoAtual = prodAtual>0 ? woodAtual/prodAtual : 0, custoAnt = prodAnt>0 ? woodAnt/prodAnt : 0
+        const varpct = (a:number,b:number)=> b>0 ? ((a-b)/b*100) : (a>0?100:0)
+        comp = {
+          prodAtual, prodAnt, prodVar: varpct(prodAtual,prodAnt),
+          rendaAtual, rendaAnt, rendaVar: varpct(rendaAtual,rendaAnt),
+          custoAtual, custoAnt, custoVar: varpct(custoAtual,custoAnt),
+        }
+      } catch {}
+
       setData({
+        comp,
         osOpen:     osList.filter((o:any)=>o.status==='open').length,
         osProgress: osList.filter((o:any)=>o.status==='progress').length,
         osDone:     osList.filter((o:any)=>o.status==='done').length,
@@ -319,6 +348,40 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
     <div>
       {/* Painel de produção do dia (auto-refresh 5 min) — gerente + admin */}
       {verProducao && <PainelProducaoDia />}
+
+      {/* ═══ TERMÔMETRO DO MÊS — atual × mês anterior (decisão do diretor) ═══ */}
+      {verProducao && data.comp && (() => {
+        const c = data.comp
+        // seta/cor: para custo, cair é bom (verde); para produção/renda, subir é bom
+        const chip = (label:string, valor:string, variacao:number, subir_bom:boolean, ref:string) => {
+          const melhor = subir_bom ? variacao>=0 : variacao<=0
+          const neutro = Math.abs(variacao) < 0.5
+          const cor = neutro ? '#8a94a3' : (melhor ? '#22c55e' : '#ef4444')
+          const seta = neutro ? '→' : (variacao>0 ? '▲' : '▼')
+          return (
+            <div style={{flex:'1 1 150px',minWidth:'150px',background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'14px',padding:'12px 14px',position:'relative',overflow:'hidden'}}>
+              <div style={{position:'absolute',top:0,left:0,width:'4px',height:'100%',background:cor}} />
+              <div style={{fontSize:'9px',fontWeight:800,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>{label}</div>
+              <div style={{fontSize:'20px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px',marginTop:'3px'}}>{valor}</div>
+              <div style={{fontSize:'11px',fontWeight:700,color:cor,marginTop:'2px'}}>{seta} {Math.abs(variacao).toFixed(1)}% <span style={{color:'var(--t3)',fontWeight:500}}>vs mês ant. ({ref})</span></div>
+            </div>
+          )
+        }
+        const m3 = (v:number)=>v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
+        return (
+          <div className="rounded-2xl p-3.5 mb-3" style={{background:'linear-gradient(160deg,var(--s1),rgba(34,197,94,.05))',border:'1px solid var(--bd)',boxShadow:'0 8px 24px -16px rgba(0,0,0,.6)'}}>
+            <div style={{fontSize:'10.5px',fontWeight:800,color:'#22c55e',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'12px'}}>📊 Termômetro do mês — comparado ao mês anterior</div>
+            <div style={{display:'flex',gap:'10px',flexWrap:'wrap'}}>
+              {chip('Produção (m³)', m3(c.prodAtual)+' m³', c.prodVar, true,  m3(c.prodAnt))}
+              {chip('Renda do torno', c.rendaAtual.toFixed(3), c.rendaVar, true,  c.rendaAnt.toFixed(3))}
+              {chip('Custo madeira / m³', 'R$ '+m3(c.custoAtual), c.custoVar, false, 'R$ '+m3(c.custoAnt))}
+            </div>
+            <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'9px'}}>
+              Verde = melhorou vs. mês anterior · Vermelho = piorou. Renda = tanque ÷ produzido (quanto maior, melhor). Custo/m³ menor é melhor.
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Checklists de hoje — mesmo visual da Produção */}
       <div className="rounded-2xl p-3.5 mb-3" style={{
