@@ -394,7 +394,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
                 const esp = (s:Set<string>)=> s && s.size ? ` (esp ${Array.from(s).join('/')}mm)` : ''
                 if (rs.capa.p||rs.capa.m)       linhasCat.push({lbl:'Capa',cor:'#2f9e5a',txt:`${rs.capa.p} folhas${esp(rs.capa.esp)} · ${n3(rs.capa.m)} m³`})
                 if (rs.capinha.p||rs.capinha.m) linhasCat.push({lbl:'Capinha',cor:'#3b82f6',txt:`${rs.capinha.p} folhas${esp(rs.capinha.esp)} · ${n3(rs.capinha.m)} m³`})
-                if (rs.retalho.p||rs.retalho.m) linhasCat.push({lbl:'Retalho',cor:'#e8a21c',txt:`${rs.retalho.p} pacotes · ${n3(rs.retalho.m)} m³`})
+                if (rs.retalho.p||rs.retalho.m) linhasCat.push({lbl:'Retalho',cor:'#e8a21c',txt:`${rs.retalho.p} pacotes · ${n3(rs.retalho.m*0.9)} m³ (−10%)`})
                 if (rs.aproveitamento.p||rs.aproveitamento.m) linhasCat.push({lbl:'Aproveit.',cor:'#8b5cf6',txt:`${rs.aproveitamento.p} pacotes · ${n3(rs.aproveitamento.m)} m³`})
               }
               return (
