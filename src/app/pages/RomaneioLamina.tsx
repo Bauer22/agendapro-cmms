@@ -25,7 +25,18 @@ const TIPOS = [
 const usaFolhas = (cat:string)=> cat==='capa' || cat==='capinha'
 
 // volume de uma linha (espessura em MM → /1000)
+// Desconto aplicado SOMENTE no retalho: cada pacote de retalho é abatido em 10%
+const DESC_RETALHO = 0.10
 function volLinha(cat:string, l:any){
+  const larg = num(l.largura), comp = num(l.comprimento)
+  let v: number
+  if (usaFolhas(cat)) v = num(l.folhas) * comp * larg * (num(l.espessura)/1000)
+  else v = num(l.altura) * comp * larg
+  if (cat==='retalho') v = v * (1 - DESC_RETALHO)   // abate 10% em cada pacote de retalho
+  return v
+}
+// m³ bruto do retalho (sem o desconto) — para mostrar o quanto foi abatido
+function volLinhaBruto(cat:string, l:any){
   const larg = num(l.largura), comp = num(l.comprimento)
   if (usaFolhas(cat)) return num(l.folhas) * comp * larg * (num(l.espessura)/1000)
   return num(l.altura) * comp * larg
@@ -226,17 +237,30 @@ export default function RomaneioLamina({ profile }: Props) {
         const arr = porCat[cat]||[]
         if (arr.length===0) return y
         const folhas = usaFolhas(cat)
-        const tot = arr.reduce((s,it)=>s+it.vol,0)
+        const ehRetalho = cat==='retalho'
+        const tot = arr.reduce((s,it)=>s+it.vol,0)       // líquido (já com -10% no retalho)
+        const brutoRet = ehRetalho ? tot/(1-0.10) : tot  // reconstrói o bruto
+        const descRet = brutoRet - tot
         const head = folhas ? [['#','Esp','Comp','Larg','Folhas','m³']] : [['#','Alt','Comp','Larg','m³']]
         const body = arr.map((it,i)=> folhas
           ? [String(i+1), String(it.l.espessura), String(it.l.comprimento), String(it.l.largura), String(it.l.folhas), n3(it.vol)]
           : [String(i+1), String(it.l.altura), String(it.l.comprimento), String(it.l.largura), n3(it.vol)])
+        const nCols = folhas ? 6 : 5
+        const foot:any[] = []
+        if (ehRetalho) {
+          const mk = (lbl:string,val:string)=>{ const r=Array(nCols).fill(''); r[nCols-2]=lbl; r[nCols-1]=val; return r }
+          foot.push(mk('BRUTO', n3(brutoRet)))
+          foot.push(mk('-10%', n3(descRet)))
+          foot.push(mk('LÍQUIDO', n3(tot)))
+        } else {
+          foot.push(folhas ? ['','','','','TOTAL', n3(tot)] : ['','','','TOTAL', n3(tot)])
+        }
         doc.setFontSize(9); doc.setFont('helvetica','bold'); doc.setTextColor(0,0,0)
         doc.text(label, x, y)
         autoTable(doc, {
           startY: y+2, margin:{left:x}, tableWidth: colW,
           head, body,
-          foot: [folhas ? ['','','','','TOTAL', n3(tot)] : ['','','','TOTAL', n3(tot)]],
+          foot,
           theme:'grid',
           headStyles:{fillColor:[249,115,22],fontSize:fs,halign:'center',cellPadding:1},
           bodyStyles:{fontSize:fs,cellPadding:0.8,textColor:[20,20,20]},
@@ -469,6 +493,9 @@ function Secao({ cat, label, cor, arr, setLin, addLinha, delLinha }:{
 }) {
   const total = arr.reduce((s,l)=> s + volLinha(cat, l), 0)
   const folhas = usaFolhas(cat)
+  const ehRetalho = cat==='retalho'
+  const totalBruto = ehRetalho ? arr.reduce((s,l)=> s + volLinhaBruto(cat, l), 0) : total
+  const descValor = totalBruto - total
   return (
     <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:`2px solid ${cor}`}}>
       <div style={{fontSize:'13px',fontWeight:800,color:cor,marginBottom:'8px'}}>{label}</div>
@@ -508,7 +535,12 @@ function Secao({ cat, label, cor, arr, setLin, addLinha, delLinha }:{
 
       <div className="flex items-center gap-2 flex-wrap mt-1">
         <Btn onClick={()=>addLinha(cat)} size="sm" style={{background:cor,color:'#fff',border:'none'}}>+ Lançamento</Btn>
-        {arr.length>0 && <span style={{fontSize:'12px',fontWeight:800,color:'var(--gn)'}}>Total: {n3(total)} m³</span>}
+        {arr.length>0 && ehRetalho && (
+          <span style={{fontSize:'12px',fontWeight:700,color:'var(--t3)'}}>
+            Bruto: {n3(totalBruto)} m³ · <span style={{color:'#e8822c'}}>−10% ({n3(descValor)} m³)</span> · <b style={{color:'var(--gn)'}}>Líquido: {n3(total)} m³</b>
+          </span>
+        )}
+        {arr.length>0 && !ehRetalho && <span style={{fontSize:'12px',fontWeight:800,color:'var(--gn)'}}>Total: {n3(total)} m³</span>}
       </div>
     </div>
   )
