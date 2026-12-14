@@ -37,7 +37,7 @@ export default function PainelProducaoDia() {
     const iniMes = diaISO(new Date(agora.getFullYear(), agora.getMonth(), 1))  // 1º dia do mês
     const [ph, ps, pr, pm, prm] = await Promise.all([
       supabase.from('producao_pacotes').select('*').eq('dia',hoje).order('created_at',{ascending:true}),
-      supabase.from('producao_pacotes').select('dia,tipo,espessura,volume_m3,created_at').gte('dia',ini).lte('dia',hoje),
+      supabase.from('producao_pacotes').select('dia,categoria,espessura,volume_m3,created_at').gte('dia',ini).lte('dia',hoje),
       // renda do dia = tanque ÷ produzido (production_records)
       supabase.from('production_records').select('prod_date,tank_m3,produced_m3').gte('prod_date',ini).lte('prod_date',hoje),
       // produção do mês (m³)
@@ -54,7 +54,7 @@ export default function PainelProducaoDia() {
       const porDia: Record<string, Record<string, number>> = {}
       ;(ps.data||[]).forEach((p:any)=>{
         const d = p.dia
-        const tipo = p.tipo || 'capa'
+        const tipo = p.categoria || 'capa'
         const temEsp = (tipo==='capa'||tipo==='capinha')
         const espMm = temEsp && p.espessura ? String(+(Number(p.espessura)*1000).toFixed(1)) : ''
         const chave = `${tipo}|${espMm}`
