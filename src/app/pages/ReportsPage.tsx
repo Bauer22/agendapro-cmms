@@ -45,6 +45,7 @@ export default function ReportsPage({ profile, can }: Props) {
   const [fStatus, setFStatus]   = useState('')
   const [fParceiro, setFParceiro] = useState('')
   const [parceiros, setParceiros] = useState<any[]>([])
+  const [modoCC, setModoCC] = useState<'periodo'|'completo'>('periodo')  // conta corrente: simplificada x total
 
   useEffect(() => { loadMeta() }, [])
 
@@ -614,7 +615,7 @@ export default function ReportsPage({ profile, can }: Props) {
         // ── CONTA CORRENTE SIMPLIFICADA (tabela, linha a linha) ──
         if (y > 230) { doc.addPage(); y = 20 }
         doc.setFontSize(12); doc.setTextColor(0,0,0); doc.setFont('helvetica','bold')
-        doc.text('Conta Corrente Simplificada', 12, y)
+        doc.text(modoCC==='completo' ? 'Conta Corrente (Total)' : 'Conta Corrente Simplificada', 12, y)
         y += 4
         {
           // ─── BLOCO 1: Movimento DO PERÍODO (bate com as tabelas acima) ───
@@ -640,8 +641,8 @@ export default function ReportsPage({ profile, can }: Props) {
           })
           y = (doc as any).lastAutoTable.finalY + 8
 
-          // ─── BLOCO 2: Saldo REAL da conta corrente (acumulado, todo o histórico) ───
-          if (saldo) {
+          // ─── BLOCO 2: Saldo REAL da conta corrente (acumulado) — só no modo COMPLETO ───
+          if (saldo && modoCC==='completo') {
             const linhasReal: [string,string][] = [
               ['Total de compras (histórico)', 'R$ '+fmtR(+saldo.total_compras||0)],
               ['Total pago (histórico)', 'R$ '+fmtR(+saldo.total_pago||0)],
@@ -778,6 +779,24 @@ export default function ReportsPage({ profile, can }: Props) {
             {parceiros.map(p=><option key={p.id} value={p.id}>{p.nome_razao}</option>)}
           </select>
         </div>
+        {fParceiro && (
+          <div className="mt-2">
+            <label className="block text-xs font-bold uppercase tracking-wider mb-1" style={{color:'var(--t2)'}}>Conta corrente no relatório</label>
+            <div className="flex gap-2">
+              {([['periodo','📅 Simplificada (período)'],['completo','🏦 Total (saldo real)']] as const).map(([v,l])=>(
+                <button key={v} onClick={()=>setModoCC(v)}
+                  className="px-3 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                  style={{background: modoCC===v?'var(--cy)':'var(--s2)', color: modoCC===v?'#fff':'var(--t2)',
+                    border:`1px solid ${modoCC===v?'var(--cy)':'var(--bd)'}`, fontFamily:'Sora,system-ui,sans-serif'}}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <div className="text-xs mt-1" style={{color:'var(--t3)'}}>
+              {modoCC==='periodo' ? 'Mostra só o movimento do período selecionado.' : 'Mostra o movimento do período + o saldo real acumulado (todo o histórico).'}
+            </div>
+          </div>
+        )}
         {(dateFrom||dateTo||fMach||fUser||fParceiro)&&(
           <button onClick={()=>{setDateFrom('');setDateTo('');setFMach('');setFUser('');setFStatus('');setFParceiro('')}} className="mt-2 text-xs px-3 py-1 rounded-lg" style={{background:'var(--s2)',color:'var(--t2)',border:'1px solid var(--bd)',cursor:'pointer',fontFamily:'Sora,system-ui,sans-serif'}}>
             ✕ Limpar filtros
