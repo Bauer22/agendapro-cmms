@@ -1,718 +1,250 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Btn, Input, Modal, Empty, useConfirm } from '@/components/ui'
-import { td } from '@/lib/utils'
-import toast from 'react-hot-toast'
-import type { UserProfile } from '@/types'
+
+const DIAS_HIST = 30   // dias de histórico no gráfico (role para a esquerda p/ ver anteriores)
 
 // ═══════════════════════════════════════════════════════════════
-// PacotesProducao — lançamento da produção POR GRADE (4 tipos na tela)
-//
-// Cada tipo (Capa, Capinha, Retalho, Aproveitamento) tem na própria tela:
-//   cabeçalho + grade de linhas + botão "+ Lançamento".
-// Cada linha vira um pacote ao salvar.
-//
-// Fórmulas (dimensões em metros; espessura digitada em MM):
-//   capa/capinha        = folhas × comprimento × largura × (espessura_mm/1000)
-//   retalho/aproveitam.  = altura × comprimento × largura
+// PainelProducaoDia — painel de produção do dia para o Dashboard.
+// - Atualiza sozinho a cada 5 minutos + botão "Atualizar agora".
+// - KPIs do dia (pacotes, m³, tempo médio entre pacotes).
+// - Gráfico: produção (m³) por dia na semana.
+// - Gráfico: tempo médio (min) entre pacotes por dia na semana.
 // ═══════════════════════════════════════════════════════════════
 
-const usaFolhas = (cat:string) => cat === 'capa' || cat === 'capinha'
-const m3fmt = (v:number) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})
-// aceita vírgula OU ponto (o operador digita 2,6)
-const num = (v:any) => parseFloat(String(v==null?'':v).replace(',', '.')) || 0
+const m3fmt = (v:number) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
+const REFRESH_MS = 5 * 60 * 1000
 
-// volume de uma linha da grade (espessura vem em MM → divide por 1000)
-function volLinha(cat:string, l:any) {
-  const larg = num(l.largura), comp = num(l.comprimento)
-  if (usaFolhas(cat)) return num(l.folhas) * comp * larg * (num(l.espessura)/1000)
-  return num(l.altura) * comp * larg
-}
+function diaISO(d:Date){ return d.toISOString().split('T')[0] }
+function labelDia(iso:string){ const [,,dd]=iso.split('-'); const dt=new Date(iso+'T00:00:00'); const w=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'][dt.getDay()]; return `${w} ${dd}` }
 
-const TIPOS = [
-  { cat:'capa',           label:'CAPA',           cor:'#22c55e' },
-  { cat:'capinha',        label:'CAPINHA',        cor:'#3b82f6' },
-  { cat:'retalho',        label:'RETALHO',        cor:'#f59e0b' },
-  { cat:'aproveitamento', label:'APROVEITAMENTO', cor:'#a855f7' },
-]
-
-export default function PacotesProducao({ profile }: { profile: UserProfile|null }) {
-  const [dia, setDia] = useState(td())
-  const [cab, setCab] = useState<any>({ madeira:'', tanque_m3:'', sobra_m3:'' })
-  const [pacotes, setPacotes] = useState<any[]>([])
+export default function PainelProducaoDia() {
+  const [pacotesHoje, setPacotesHoje] = useState<any[]>([])
+  const [tiposHoje, setTiposHoje] = useState<Record<string,number>>({})
+  const [tiposPorDia, setTiposPorDia] = useState<Record<string,Record<string,number>>>({})
+  const [diaSel, setDiaSel] = useState<string>('')
+  const [semana, setSemana] = useState<any[]>([])   // {dia, total_m3, media_min}
+  const [ultima, setUltima] = useState<Date|null>(null)
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState('')
-  // grades por categoria
-  const [grades, setGrades] = useState<Record<string,any[]>>({ capa:[], capinha:[], retalho:[], aproveitamento:[] })
-  const [aba, setAba] = useState<'lancamento'|'historico'>('lancamento')
-  const [maximizado, setMaximizado] = useState(false)
-  const [fechado, setFechado] = useState(false)
-  const [historico, setHistorico] = useState<any[]>([])
-  const [editPacote, setEditPacote] = useState<any>(null)   // pacote em edição rápida
-  const { confirm, dialog } = useConfirm()
+  const [mesM3, setMesM3] = useState(0)
+  const [mesRenda, setMesRenda] = useState<number|null>(null)
 
-  useEffect(() => { loadDia() /* eslint-disable-next-line */ }, [dia])
-  useEffect(() => { if(aba==='historico') loadHistorico() /* eslint-disable-next-line */ }, [aba])
-
-  async function loadHistorico() {
-    const { data } = await supabase.from('producao_dia').select('*').order('dia',{ascending:false}).limit(120)
-    // conta pacotes e soma m³ por dia
-    const dias = (data||[]).map((d:any)=>d.dia)
-    let resumo:Record<string,{qtd:number,m3:number}> = {}
-    if (dias.length>0) {
-      const { data: pk } = await supabase.from('producao_pacotes').select('dia,volume_m3').in('dia', dias)
-      ;(pk||[]).forEach((p:any)=>{ const r = resumo[p.dia]||{qtd:0,m3:0}; r.qtd++; r.m3+=(+p.volume_m3||0); resumo[p.dia]=r })
-    }
-    setHistorico((data||[]).map((d:any)=>{
-      const prod = resumo[d.dia]?.m3||0                             // total produzido (soma dos pacotes)
-      const tanqueLiq = (+d.tanque_m3||0) - (+d.sobra_m3||0)        // tanque laminado (tanque - sobra)
-      const renda = prod > 0 ? (tanqueLiq / prod) : 0               // rendimento do dia (tanque ÷ produzido)
-      return { ...d, _qtd: resumo[d.dia]?.qtd||0, _m3: prod, _tanque: tanqueLiq, _renda: renda }
-    }))
-  }
-
-  async function fecharDia() {
-    if (pacotes.length===0) { toast.error('Nenhum pacote lançado neste dia'); return }
-    if (!await confirm('Fechar a produção deste dia? Ele vai para o histórico e entra na Produção/mês.')) return
-    const cid = profile?.company_id||null
-    const tanque = cab.tanque_m3 ? num(cab.tanque_m3) : 0
-    const sobra  = cab.sobra_m3  ? num(cab.sobra_m3)  : 0
-    const tanqueLiquido = tanque - sobra               // tanque laminado efetivo
-    const produzido = pacotes.reduce((s,p)=>s+(+p.volume_m3||0),0)  // soma dos pacotes do dia
-    const CONV = 1.4
-
-    // 1) marca o dia como fechado
-    const { error } = await supabase.from('producao_dia').upsert({
-      company_id: cid, dia,
-      madeira: cab.madeira||null, tanque_m3: tanque, sobra_m3: sobra,
-      fechado: true, fechado_em: new Date().toISOString(), fechado_por: profile?.display_name||'',
-    }, { onConflict:'company_id,dia' })
-    if (error) { toast.error('Erro: '+error.message); return }
-
-    // 2) cria/atualiza o LANÇAMENTO do dia (production_records) com a produção dos pacotes
-    //    → é isso que alimenta o KPI Produção/mês, o custo e o estoque de madeira.
-    try {
-      // remove lançamento anterior desse mesmo dia (evita duplicar ao refechar)
-      // filtra company_id só quando existe (eq('company_id', null) não casa nada e deixaria duplicar)
-      { let delQ = supabase.from('production_records').delete().eq('prod_date', dia)
-        if (cid) delQ = delQ.eq('company_id', cid)
-        await delQ }
-      if (produzido > 0 || tanqueLiquido > 0) {
-        await supabase.from('production_records').insert({
-          company_id: cid,
-          prod_date: dia,
-          wood_class: cab.madeira || null,
-          tank_m3: tanqueLiquido,
-          tank_tons: tanqueLiquido / CONV,
-          produced_m3: produzido,
-          yield_pct: produzido > 0 ? tanqueLiquido / produzido : null,
-          notes: `Gerado dos pacotes (${pacotes.length} pacote(s))`,
-          created_by: profile?.display_name||'',
-        })
-      }
-      // refecha o estoque de madeira do mês (o consumo mudou)
-      const mes = (dia||'').slice(0,7)
-      if (mes) await supabase.rpc('fn_refechar_cascata', { p_mes_inicial: mes, p_company_id: cid })
-    } catch (e) { /* silencioso */ }
-
-    setFechado(true)
-    toast.success('Dia fechado ✅ e lançado na Produção do mês')
-  }
-
-  // Re-sincroniza o LANÇAMENTO (production_records) de um dia com os pacotes salvos.
-  // Roda automaticamente após salvar/editar/excluir pacotes de um dia JÁ FECHADO,
-  // para o Relatório/Produção-mês sempre bater com os pacotes — sem precisar refechar.
-  async function sincronizarLancamento(diaAlvo:string) {
-    const cid = profile?.company_id||null
-    const CONV = 1.4
-    try {
-      // só sincroniza dias já fechados (dias abertos entram ao Fechar dia)
-      const { data: cabDia } = await supabase.from('producao_dia')
-        .select('tanque_m3,sobra_m3,madeira,fechado').eq('dia',diaAlvo).maybeSingle()
-      if (!cabDia?.fechado) return
-      const { data: pks } = await supabase.from('producao_pacotes')
-        .select('volume_m3').eq('dia',diaAlvo)
-      const produzido = (pks||[]).reduce((s:number,p:any)=>s+(+p.volume_m3||0),0)
-      const tanqueLiquido = (+cabDia.tanque_m3||0) - (+cabDia.sobra_m3||0)
-      // recria o lançamento do dia
-      let delQ = supabase.from('production_records').delete().eq('prod_date', diaAlvo)
-      if (cid) delQ = delQ.eq('company_id', cid)
-      await delQ
-      if (produzido > 0 || tanqueLiquido > 0) {
-        await supabase.from('production_records').insert({
-          company_id: cid, prod_date: diaAlvo, wood_class: cabDia.madeira||null,
-          tank_m3: tanqueLiquido, tank_tons: tanqueLiquido / CONV,
-          produced_m3: produzido,
-          yield_pct: produzido > 0 ? tanqueLiquido / produzido : null,
-          notes: `Sincronizado dos pacotes (${(pks||[]).length} pacote(s))`,
-          created_by: profile?.display_name||'',
-        })
-      }
-      const mes = (diaAlvo||'').slice(0,7)
-      if (mes) await supabase.rpc('fn_refechar_cascata', { p_mes_inicial: mes, p_company_id: cid })
-    } catch (e) { /* silencioso — não bloqueia o salvamento do pacote */ }
-  }
-
-  async function reabrirDiaNasGrades(diaAlvo:string) {
-    setDia(diaAlvo)
-    const { data: pk } = await supabase.from('producao_pacotes').select('*').eq('dia',diaAlvo)
-    const g:Record<string,any[]> = { capa:[], capinha:[], retalho:[], aproveitamento:[] }
-    ;(pk||[]).forEach((p:any)=>{
-      const cat = p.categoria
-      if (!g[cat]) g[cat]=[]
-      g[cat].push({
-        espessura: usaFolhas(cat) ? String(((p.espessura||0)*1000)) : '',
-        comprimento: String(p.comprimento??''), largura: String(p.largura??''),
-        folhas: usaFolhas(cat) ? String(p.folhas??'') : '', altura: usaFolhas(cat) ? '' : String(p.altura??''),
-      })
-    })
-    setGrades(g)
-    setAba('lancamento')
-    toast('Dia carregado nas grades. Ao salvar, exclua os pacotes antigos se for refazer.', { icon:'ℹ️' })
-  }
-
-  // exclui um dia inteiro do histórico (pacotes + cabeçalho)
-  async function excluirDia(h:any) {
-    if (!await confirm(`Excluir TODA a produção do dia ${new Date(h.dia+'T00:00:00').toLocaleDateString('pt-BR')}? (${h._qtd} pacote(s)) Esta ação não pode ser desfeita.`)) return
-    const cid = profile?.company_id||null
-    const q1 = await supabase.from('producao_pacotes').delete().eq('dia', h.dia)
-    if (q1.error) { toast.error('Erro ao excluir pacotes: '+q1.error.message); return }
-    await supabase.from('producao_dia').delete().eq('dia', h.dia)
-    // remove também o lançamento de produção do dia (production_records) e refecha o estoque
-    try {
-      { let delQ = supabase.from('production_records').delete().eq('prod_date', h.dia)
-        if (cid) delQ = delQ.eq('company_id', cid)
-        await delQ }
-      const mes = String(h.dia||'').slice(0,7)
-      if (mes) await supabase.rpc('fn_refechar_cascata', { p_mes_inicial: mes, p_company_id: cid })
-    } catch (e) { /* silencioso */ }
-    toast.success('Dia excluído')
-    loadHistorico()
-    if (dia===h.dia) loadDia()
-  }
-
-  async function salvarEdicaoPacote() {
-    if (!editPacote) return
-    const cat = editPacote.categoria
-    const l = { espessura: editPacote._esp, comprimento: editPacote._comp, largura: editPacote._larg, folhas: editPacote._folhas, altura: editPacote._altura }
-    const vol = volLinha(cat, l)
-    if (vol<=0) { toast.error('Valores inválidos'); return }
-    const { error } = await supabase.from('producao_pacotes').update({
-      espessura: usaFolhas(cat) ? (num(editPacote._esp)/1000) : null,
-      comprimento: num(editPacote._comp), largura: num(editPacote._larg),
-      folhas: usaFolhas(cat) ? num(editPacote._folhas) : null,
-      altura: usaFolhas(cat) ? null : num(editPacote._altura),
-      volume_m3: vol,
-    }).eq('id', editPacote.id)
-    if (error) { toast.error('Erro: '+error.message); return }
-    toast.success('Pacote corrigido ✅')
-    setEditPacote(null); await loadDia()
-    await sincronizarLancamento(dia)   // atualiza o Relatório/Produção-mês automaticamente
-  }
-
-  async function loadDia() {
+  const load = useCallback(async () => {
     setLoading(true)
-    const [c, p] = await Promise.all([
-      supabase.from('producao_dia').select('*').eq('dia',dia).maybeSingle(),
-      supabase.from('producao_pacotes').select('*').eq('dia',dia).order('numero',{ascending:false}),
+    const agora = new Date()
+    const hoje = diaISO(agora)
+    const ini = diaISO(new Date(Date.now() - (DIAS_HIST-1)*86400000))  // histórico
+    const iniMes = diaISO(new Date(agora.getFullYear(), agora.getMonth(), 1))  // 1º dia do mês
+    const [ph, ps, pr, pm, prm] = await Promise.all([
+      supabase.from('producao_pacotes').select('*').eq('dia',hoje).order('created_at',{ascending:true}),
+      supabase.from('producao_pacotes').select('dia,categoria,espessura,volume_m3,created_at').gte('dia',ini).lte('dia',hoje),
+      // renda do dia = tanque ÷ produzido (production_records)
+      supabase.from('production_records').select('prod_date,tank_m3,produced_m3').gte('prod_date',ini).lte('prod_date',hoje),
+      // produção do mês (m³)
+      supabase.from('producao_pacotes').select('volume_m3').gte('dia',iniMes).lte('dia',hoje),
+      // renda do mês (soma tanque ÷ soma produzido no mês)
+      supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date',iniMes).lte('prod_date',hoje),
     ])
-    if (c.data) { setCab({ madeira:c.data.madeira||'', tanque_m3:c.data.tanque_m3??'', sobra_m3:c.data.sobra_m3??'' }); setFechado(!!c.data.fechado) }
-    else { setCab({ madeira:'', tanque_m3:'', sobra_m3:'' }); setFechado(false) }
-    setPacotes(p.data||[])
-    // preenche as grades de lançamento com os pacotes já salvos do dia,
-    // para que ao reabrir/trocar de dia apareça a MESMA tela de lançamento (grade editável)
-    preencherGrades(p.data||[])
-    setLoading(false)
-  }
+    setPacotesHoje(ph.data||[])
 
-  // monta as grades (capa/capinha/retalho/aproveitamento) a partir dos pacotes salvos
-  function preencherGrades(lista:any[]) {
-    const g:Record<string,any[]> = { capa:[], capinha:[], retalho:[], aproveitamento:[] }
-    // ordem crescente de número (ordem de lançamento), igual à tela de lançar
-    ;[...(lista||[])].sort((a,b)=>(a.numero||0)-(b.numero||0)).forEach((pk:any)=>{
-      const cat = pk.categoria
-      if (!g[cat]) g[cat]=[]
-      g[cat].push({
-        espessura: usaFolhas(cat) ? String(((pk.espessura||0)*1000)) : '',
-        comprimento: String(pk.comprimento??''), largura: String(pk.largura??''),
-        folhas: usaFolhas(cat) ? String(pk.folhas??'') : '', altura: usaFolhas(cat) ? '' : String(pk.altura??''),
-        _id: pk.id, _numero: pk.numero,   // referência ao pacote salvo
+    // ── Tipos produzidos POR DIA (da aba Pacotes: producao_pacotes) ──
+    // agrupa por dia → tipo+espessura. Capa/Miolo: espessura em metros → ×1000 = mm.
+    // Retalho leva -10% (mesma regra do romaneio).
+    {
+      const porDia: Record<string, Record<string, number>> = {}
+      ;(ps.data||[]).forEach((p:any)=>{
+        const d = p.dia
+        const tipo = p.categoria || 'capa'
+        const temEsp = (tipo==='capa'||tipo==='capinha')
+        const espMm = temEsp && p.espessura ? String(+(Number(p.espessura)*1000).toFixed(1)) : ''
+        const chave = `${tipo}|${espMm}`
+        let m = Number(p.volume_m3)||0
+        if (tipo==='retalho') m = m * 0.9
+        porDia[d] = porDia[d] || {}
+        porDia[d][chave] = (porDia[d][chave]||0) + m
       })
+      setTiposPorDia(porDia)
+      setTiposHoje(porDia[hoje] || {})
+      // dia selecionado começa em hoje (se houver), senão no dia mais recente com produção
+      const diasComProd = Object.keys(porDia).sort()
+      setDiaSel(porDia[hoje] ? hoje : (diasComProd[diasComProd.length-1] || hoje))
+    }
+
+    // ── Totais do mês ──
+    const mesProd = (pm.data||[]).reduce((s:number,p:any)=>s+(+p.volume_m3||0),0)
+    let mTank=0, mProd=0
+    ;(prm.data||[]).forEach((r:any)=>{ mTank+=(+r.tank_m3||0); mProd+=(+r.produced_m3||0) })
+    setMesM3(mesProd)
+    setMesRenda(mProd>0 ? mTank/mProd : null)
+
+    // renda por dia (soma do tanque ÷ soma do produzido no dia)
+    const rendaByDia:Record<string,{tank:number;prod:number}> = {}
+    ;(pr.data||[]).forEach((r:any)=>{
+      const k=r.prod_date
+      if(!rendaByDia[k]) rendaByDia[k]={tank:0,prod:0}
+      rendaByDia[k].tank += (+r.tank_m3||0)
+      rendaByDia[k].prod += (+r.produced_m3||0)
     })
-    setGrades(g)
-  }
 
-  async function salvarCabecalho() {
-    const obj:any = {
-      company_id: profile?.company_id||null, dia,
-      madeira: cab.madeira||null,
-      tanque_m3: cab.tanque_m3 ? num(cab.tanque_m3) : 0,
-      sobra_m3: cab.sobra_m3 ? num(cab.sobra_m3) : 0,
-      created_by: profile?.display_name||'',
-    }
-    const { error } = await supabase.from('producao_dia').upsert(obj, { onConflict:'company_id,dia' })
-    if (error) { toast.error('Erro: '+error.message); return }
-    toast.success('Cabeçalho do dia salvo ✅')
-    await sincronizarLancamento(dia)   // se o dia já está fechado, atualiza tanque/renda no Relatório
-  }
-
-  const linhaVazia = ()=>({ espessura:'', comprimento:'', largura:'', folhas:'', altura:'' })
-
-  // helpers de grade por categoria
-  const setLin = (cat:string, i:number, campo:string, v:string)=>
-    setGrades(g=>({...g, [cat]: g[cat].map((l,idx)=> idx===i?{...l,[campo]:v}:l)}))
-  // pega o próximo número de pacote SEM RPC (evita o erro de rede ERR_NAME_NOT_RESOLVED).
-  // lê o maior número já gravado e soma 1. Retorna a base; o lote numera a partir dela.
-  async function proximoNumeroBase(): Promise<number> {
-    const { data } = await supabase.from('producao_pacotes')
-      .select('numero').order('numero',{ascending:false}).limit(1).maybeSingle()
-    return ((data?.numero)||0) + 1
-  }
-  // monta o objeto de um pacote a partir de uma linha + número já definido
-  function objPacote(cat:string, l:any, numero:number) {
-    return {
-      company_id: profile?.company_id||null, dia, numero, categoria: cat,
-      tipo_lamina_id: null, tipo_nome: null,
-      espessura: usaFolhas(cat) ? (num(l.espessura)/1000) : null,
-      largura: num(l.largura), comprimento: num(l.comprimento),
-      altura: usaFolhas(cat) ? null : num(l.altura),
-      folhas: usaFolhas(cat) ? num(l.folhas) : null,
-      volume_m3: volLinha(cat, l),
-      created_by: profile?.display_name||'',
-    }
-  }
-  // grava UM pacote (usado na edição rápida) — numeração sem RPC
-  async function gravarPacote(cat:string, l:any) {
-    const numero = await proximoNumeroBase()
-    const { data, error } = await supabase.from('producao_pacotes').insert(objPacote(cat,l,numero)).select().single()
-    if (error) throw error
-    return data
-  }
-
-  // + Lançamento: apenas ADICIONA uma linha nova na grade (herda medidas da última,
-  // menos folhas/altura). NÃO salva — o salvamento é feito no botão "Salvar" (todas de uma vez).
-  async function addLinha(cat:string) {
-    const arr = grades[cat]||[]
-    const u = arr[arr.length-1] || {}
-    setGrades(g=>({...g, [cat]: [...(g[cat]||[]), { espessura: u.espessura||'', comprimento: u.comprimento||'', largura: u.largura||'', folhas:'', altura:'' }]}))
-  }
-  const delLinha = (cat:string, i:number)=> setGrades(g=>({...g, [cat]: g[cat].filter((_,idx)=>idx!==i)}))
-
-  async function salvarCategoria(cat:string, imprimir:boolean) {
-    const arr = grades[cat]||[]
-    const validas = arr.filter(l=> volLinha(cat, l) > 0)
-    if (validas.length===0) { toast.error('Preencha ao menos uma linha completa'); return }
-    // ── Aviso de medida suspeita (outlier) ──
-    // Pega a mediana do m³ por pacote; se alguma linha ficar fora de [mediana/2, mediana×2],
-    // provavelmente é erro de medida (comprimento/largura/espessura digitado errado). Avisa antes.
-    if (validas.length >= 3) {
-      const vols = validas.map(l=> volLinha(cat,l)).sort((a,b)=>a-b)
-      const med = vols[Math.floor(vols.length/2)]
-      if (med > 0) {
-        const fora = validas.filter(l=> { const v = volLinha(cat,l); return v < med*0.5 || v > med*2 })
-        if (fora.length > 0) {
-          const ok = await confirm(`⚠️ ${fora.length} pacote(s) de ${cat} com m³ bem diferente dos demais (mediana ${med.toFixed(3)} m³). Pode ser medida digitada errada (comprimento/largura/espessura). Conferir e salvar mesmo assim?`)
-          if (!ok) { return }
-        }
+    // agrega por dia
+    const byDia:Record<string,{total:number;times:number[]}> = {}
+    ;(ps.data||[]).forEach((p:any)=>{
+      const k=p.dia
+      if(!byDia[k]) byDia[k]={total:0,times:[]}
+      byDia[k].total += (+p.volume_m3||0)
+      if(p.created_at) byDia[k].times.push(new Date(p.created_at).getTime())
+    })
+    const dias:any[]=[]
+    for(let i=DIAS_HIST-1;i>=0;i--){
+      const k=diaISO(new Date(Date.now()-i*86400000))
+      const b=byDia[k]
+      let media:number|null=null
+      if(b && b.times.length>1){
+        b.times.sort((a,b2)=>a-b2)
+        media = ((b.times[b.times.length-1]-b.times[0])/60000)/(b.times.length-1)
       }
+      const rd = rendaByDia[k]
+      const renda = (rd && rd.prod>0) ? rd.tank/rd.prod : null
+      dias.push({ dia:k, total_m3:b?b.total:0, media_min:media, renda })
     }
-    // a grade já contém pacotes salvos deste dia? (reabriu o dia pra editar)
-    const temSalvos = arr.some(l=> l._id)
-    if (temSalvos) {
-      const ok = await confirm(`Este dia já tem ${cat} lançado. Salvar vai REGRAVAR a grade inteira (substitui os pacotes de ${cat} deste dia). Continuar?`)
-      if (!ok) return
-    }
-    setSaving(cat)
-    try {
-      // se a grade veio de um dia reaberto, apaga os pacotes antigos DESSA categoria/dia
-      // (evita duplicar) e regrava a grade inteira
-      if (temSalvos) {
-        const cid = profile?.company_id||null
-        let delQ = supabase.from('producao_pacotes').delete().eq('dia',dia).eq('categoria',cat)
-        if (cid) delQ = delQ.eq('company_id', cid)
-        const { error: delErr } = await delQ
-        if (delErr) throw delErr
-      }
-      // numera todas a partir da base (1 consulta) e insere TODAS de uma vez (1 insert)
-      const base = await proximoNumeroBase()
-      const objs = validas.map((l,i)=> objPacote(cat, l, base + i))
-      const { data: salvos, error } = await supabase.from('producao_pacotes').insert(objs).select()
-      if (error) throw error
-      toast.success(`${salvos?.length||validas.length} ${cat} ${temSalvos?'regravado(s)':'lançado(s)'} ✅`)
-      await loadDia()   // recarrega e repreenche a grade com o que ficou salvo
-      await sincronizarLancamento(dia)   // atualiza o Relatório/Produção-mês automaticamente
-      if (imprimir && salvos) salvos.forEach((p:any)=>imprimirEtiqueta(p))
-    } catch(e:any){ toast.error('Erro: '+e.message) }
-    finally { setSaving('') }
-  }
+    setSemana(dias)
+    setUltima(new Date())
+    setLoading(false)
+  }, [])
 
-  async function del(id:string, numero:number) {
-    if (!await confirm(`Excluir o pacote #${numero}?`)) return
-    const { error } = await supabase.from('producao_pacotes').delete().eq('id',id)
-    if (error) { toast.error('Erro: '+error.message); return }
-    toast.success('Excluído'); await loadDia()
-    await sincronizarLancamento(dia)   // atualiza o Relatório/Produção-mês automaticamente
-  }
+  useEffect(() => {
+    load()
+    const t = setInterval(load, REFRESH_MS)
+    return () => clearInterval(t)
+  }, [load])
 
-  function imprimirEtiqueta(p:any) {
-    const esc = (s:any)=>String(s==null?'':s).replace(/[&<>"']/g,(c:string)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c))
-    const dim = usaFolhas(p.categoria)
-      ? `${p.folhas} folhas · ${p.largura}×${p.comprimento}×${((p.espessura||0)*1000).toLocaleString('pt-BR')}mm`
-      : `alt ${p.altura} · ${p.largura}×${p.comprimento} m`
-    const html = `
-      <html><head><title>Etiqueta Pacote</title>
-      <style>@page{size:100mm 60mm;margin:4mm} body{font-family:Arial,sans-serif;margin:0;color:#000}</style>
-      </head><body>
-        <div style="border:2px solid #000;border-radius:6px;padding:8px">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <div style="font-size:12px;font-weight:bold">FAGANELLO — PACOTE</div>
-            <div style="font-size:11px">${esc(new Date(p.dia+'T00:00:00').toLocaleDateString('pt-BR'))}</div>
-          </div>
-          <div style="font-size:34px;font-weight:900;text-align:center;letter-spacing:1px;margin:4px 0">Nº ${esc(String(p.numero).padStart(6,'0'))}</div>
-          <div style="font-size:13px;text-align:center;text-transform:uppercase">${esc(p.categoria)}</div>
-          <div style="font-size:11px;text-align:center;color:#333;margin-top:2px">${esc(dim)}</div>
-          <div style="font-size:16px;font-weight:bold;text-align:center;margin-top:4px">${m3fmt(p.volume_m3)} m³</div>
+  const nomeMes = new Date().toLocaleDateString('pt-BR',{month:'short'}).replace('.','')
+
+  // KPIs do dia
+  const qtd = pacotesHoje.length
+  const totalM3 = pacotesHoje.reduce((s,p)=>s+(+p.volume_m3||0),0)
+  const times = pacotesHoje.filter(p=>p.created_at).map(p=>new Date(p.created_at).getTime()).sort((a,b)=>a-b)
+  const mediaMin = times.length>1 ? ((times[times.length-1]-times[0])/60000)/(times.length-1) : null
+
+  // Gráfico de barras em HTML/flex (não SVG): altura fixa em px, idêntico no
+  // desktop e no celular, sem distorção. Cada barra tem número em cima e dia embaixo.
+  const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false, onBarClick, selDia}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean;onBarClick?:(dia:string)=>void;selDia?:string}) => {
+    const max = Math.max(1, ...dados.map(valorDe))
+    const alturaBarras = compacto ? 46 : 150   // px da área das barras
+    const scrollRef = useRef<HTMLDivElement|null>(null)
+    // já abre mostrando o dia de hoje (extremo direito)
+    useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollLeft = el.scrollWidth }, [dados.length])
+    return (
+      <div ref={scrollRef} style={{overflowX:'auto',overflowY:'hidden',WebkitOverflowScrolling:'touch',
+        scrollbarWidth:'thin',paddingBottom:'4px'}}>
+        <div style={{display:'flex',alignItems:'flex-end',gap:'6px',height:`${alturaBarras+48}px`,
+          padding:'0 2px', width:'max-content', minWidth:'100%'}}>
+          {dados.map((d,i)=>{
+            const v = valorDe(d)
+            const h = v>0 ? Math.max(4, (v/max)*alturaBarras) : 0
+            const subTxt = (v>0 && sub) ? sub(d) : ''
+            const hoje = i===dados.length-1
+            const sel = selDia && d.dia===selDia
+            const destaque = sel || (!selDia && hoje)
+            return (
+              <div key={i} onClick={()=> onBarClick && onBarClick(d.dia)}
+                style={{flex:'0 0 auto',width:'52px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%',cursor: onBarClick?'pointer':'default'}}>
+                {/* rótulos no topo — metragem em cima, renda centralizada logo abaixo */}
+                <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',textAlign:'center',lineHeight:1.15,marginBottom:'4px',height:'32px',width:'100%'}}>
+                  {v>0 && <span style={{fontSize:'11.5px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{fmt(d)}</span>}
+                  {subTxt && <span style={{fontSize:'8.5px',fontWeight:700,color:'#a78bfa',whiteSpace:'nowrap',marginTop:'1px'}}>{subTxt}</span>}
+                </div>
+                {/* barra */}
+                <div title={`${labelDia(d.dia)}: ${fmt(d)}`} style={{width:'34px',height:`${h}px`,borderRadius:'5px 5px 0 0',
+                  background:`linear-gradient(180deg,${cor},${cor}66)`, boxShadow:h>0?`0 0 10px ${cor}44`:'none',transition:'height .3s',
+                  outline: destaque?`2px solid ${cor}`:'none', outlineOffset:'1px'}}/>
+                {/* dia */}
+                <div style={{fontSize:'9.5px',color: destaque?'var(--t1)':'var(--t3)',fontWeight: destaque?700:400,marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
+              </div>
+            )
+          })}
         </div>
-      </body></html>`
-    const w = window.open('', '_blank')
-    if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(()=>w.print(),300) }
-  }
-
-  const totalM3 = pacotes.reduce((s,p)=>s+(+p.volume_m3||0),0)
-  const tanqueLiq = (num(cab.tanque_m3)||0) - (num(cab.sobra_m3)||0)
-
-  // ── Imprimir produção do dia (1 folha, colunas por tipo, estilo romaneio) ──
-  async function imprimirProducaoDia() {
-    if (pacotes.length===0) { toast.error('Nenhum pacote neste dia'); return }
-    try {
-      const { default: jsPDF } = await import('jspdf')
-      const { default: autoTable } = await import('jspdf-autotable')
-      const { addLogoOnBand } = await import('@/lib/pdf')
-      const doc = new jsPDF()
-      const pageW = doc.internal.pageSize.getWidth()
-      doc.setFillColor(6,13,26); doc.rect(0,0,pageW,22,'F')
-      await addLogoOnBand(doc, 22)
-      doc.setTextColor(249,115,22); doc.setFontSize(13); doc.setFont('helvetica','bold')
-      doc.text('PRODUÇÃO DIÁRIA', 12, 10)
-      doc.setTextColor(226,232,240); doc.setFontSize(8); doc.setFont('helvetica','normal')
-      doc.text(`Data: ${new Date(dia+'T00:00:00').toLocaleDateString('pt-BR')}   Madeira: ${cab.madeira||'—'}   Tanque: ${m3fmt(num(cab.tanque_m3)||0)}   Sobra: ${m3fmt(num(cab.sobra_m3)||0)}   Laminado: ${m3fmt(tanqueLiq)} m³`, 12, 17)
-
-      const marginL = 8, gap = 4
-      const colW = (pageW - marginL*2 - gap) / 2
-      const startY = 26
-      const fs = 6.5
-
-      // agrupa pacotes por categoria
-      const porCat: Record<string,any[]> = { capa:[], capinha:[], retalho:[], aproveitamento:[] }
-      pacotes.forEach(p=>{ if(!porCat[p.categoria]) porCat[p.categoria]=[]; porCat[p.categoria].push(p) })
-
-      // desenha um grupo numa coluna, a partir de um Y
-      const drawGrupo = (cat:string, label:string, x:number, y:number):number => {
-        const arr = porCat[cat]||[]
-        if (arr.length===0) return y
-        const folhas = usaFolhas(cat)
-        const tot = arr.reduce((s,p)=>s+(+p.volume_m3||0),0)
-        const head = folhas ? [['Nº','Esp','Comp','Larg','Folhas','m³']] : [['Nº','Alt','Comp','Larg','m³']]
-        const body = arr.map(p=> folhas
-          ? [String(p.numero), String(((p.espessura||0)*1000).toLocaleString('pt-BR')), String(p.comprimento), String(p.largura), String(p.folhas), m3fmt(p.volume_m3)]
-          : [String(p.numero), String(p.altura), String(p.comprimento), String(p.largura), m3fmt(p.volume_m3)])
-        doc.setFontSize(9); doc.setFont('helvetica','bold'); doc.setTextColor(0,0,0)
-        doc.text(label, x, y)
-        autoTable(doc, {
-          startY: y+2, margin:{left:x}, tableWidth: colW,
-          head, body,
-          foot: [folhas ? ['','','','','TOTAL', m3fmt(tot)] : ['','','','TOTAL', m3fmt(tot)]],
-          theme:'grid',
-          headStyles:{fillColor:[249,115,22],fontSize:fs,halign:'center',cellPadding:1},
-          bodyStyles:{fontSize:fs,cellPadding:0.8,textColor:[20,20,20]},
-          footStyles:{fillColor:[30,58,95],textColor:[255,255,255],fontSize:fs,halign:'right',cellPadding:1},
-          styles:{lineColor:[160,160,160],lineWidth:0.1},
-        })
-        return (doc as any).lastAutoTable.finalY + 6
-      }
-
-      // coluna esquerda: CAPA + RETALHO | coluna direita: CAPINHA + APROVEITAMENTO
-      const xL = marginL, xR = marginL + colW + gap
-      let yL = startY, yR = startY
-      yL = drawGrupo('capa', 'CAPA', xL, yL)
-      yL = drawGrupo('retalho', 'RETALHO', xL, yL)
-      yR = drawGrupo('capinha', 'CAPINHA', xR, yR)
-      yR = drawGrupo('aproveitamento', 'APROVEITAMENTO', xR, yR)
-
-      // rodapé: total geral
-      let y = Math.max(yL, yR) + 4
-      const pageH = doc.internal.pageSize.getHeight()
-      if (y > pageH - 24) y = pageH - 24
-      doc.setFillColor(249,115,22); doc.rect(marginL, y, pageW-marginL*2, 11, 'F')
-      doc.setTextColor(255,255,255); doc.setFontSize(12); doc.setFont('helvetica','bold')
-      doc.text(`TOTAL DO DIA  ·  ${pacotes.length} pacote(s)`, marginL+4, y+7.5)
-      doc.text(m3fmt(totalM3)+' m³', pageW-marginL-4, y+7.5, {align:'right'})
-      y += 17
-      doc.setTextColor(60,60,60); doc.setFontSize(8); doc.setFont('helvetica','normal')
-      doc.text('Responsável: ____________________________        Assinatura: ____________________________', marginL, y)
-
-      doc.save(`producao_${dia}.pdf`)
-      toast.success('Produção do dia gerada ✅')
-    } catch(e:any){ toast.error('Erro ao gerar PDF: '+e.message) }
+      </div>
+    )
   }
 
   return (
-    <div style={ maximizado
-      ? { position:'fixed', inset:0, zIndex:9999, background:'var(--bg)', overflowY:'auto', padding:'0', paddingTop:'var(--sat)', WebkitOverflowScrolling:'touch' }
-      : undefined }>
-      {dialog}
+    <div className="rounded-2xl p-3.5 mb-3" style={{
+      background:'linear-gradient(160deg,var(--s1),rgba(232,130,44,.05))',
+      border:'1px solid var(--bd)',
+      boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
+    }}>
 
-      {/* Barra do modo maximizado — título (a saída fica no botão flutuante) */}
-      {maximizado && (
-        <div style={{background:'var(--s1)',borderBottom:'1px solid var(--bd)',
-          boxShadow:'0 2px 10px -4px rgba(0,0,0,.2)',padding:'10px 12px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:'10px',marginBottom:'10px'}}>
-          <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)'}}>🏭 Lançamento de Produção</div>
-          <Btn onClick={()=>setMaximizado(false)} size="md" variant="danger">✕ Sair</Btn>
-        </div>
-      )}
-
-      {/* Botão FLUTUANTE de fechar — sempre visível no canto (celular/tablet) */}
-      {maximizado && (
-        <button onClick={()=>setMaximizado(false)}
-          style={{position:'fixed',right:'16px',bottom:'calc(var(--sab) + 16px)',zIndex:100000,
-            background:'var(--rd)',color:'#fff',border:'none',borderRadius:'999px',
-            padding:'14px 22px',fontSize:'15px',fontWeight:800,fontFamily:"'Sora',system-ui",
-            boxShadow:'0 6px 20px rgba(214,75,67,.5)',cursor:'pointer',display:'flex',alignItems:'center',gap:'6px'}}>
-          ✕ Fechar
-        </button>
-      )}
-
-      {/* Abas Lançamento / Histórico + Maximizar (ocultas no modo cheia) */}
-      {!maximizado && (
-      <div className="flex gap-1.5 mb-3 items-center">
-        {[{k:'lancamento',l:'➕ Lançamento'},{k:'historico',l:'📚 Histórico'}].map(t=>(
-          <button key={t.k} onClick={()=>{setAba(t.k as any)}}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold"
-            style={{background: aba===t.k?'var(--cy)':'var(--s1)', color: aba===t.k?'#fff':'var(--t2)', border:'1px solid var(--bd)'}}>{t.l}</button>
-        ))}
-        {aba==='lancamento' && (
-          <button onClick={()=>setMaximizado(true)}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold ml-auto"
-            style={{background:'var(--s1)', color:'var(--t2)', border:'1px solid var(--bd)'}}>
-            ⛶ Maximizar
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
+        <div style={{fontSize:'10.5px',fontWeight:800,color:'var(--br)',textTransform:'uppercase',letterSpacing:'1px'}}>🏭 Produção de hoje</div>
+        <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
+          {ultima && <span style={{fontSize:'9px',color:'var(--t3)'}}>Atualizado {ultima.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span>}
+          <button onClick={load} disabled={loading}
+            style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'9px',padding:'6px 11px',color:'var(--cy)',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>
+            {loading?'⏳':'🔄'} Atualizar
           </button>
-        )}
+        </div>
       </div>
-      )}
 
-      {/* Conteúdo com padding quando maximizado */}
-      <div style={ maximizado ? { padding:'0 12px 12px' } : undefined }>
-
-      {aba==='historico' ? (
-        historico.length===0 ? <Empty icon="📚" text="Nenhum dia de produção registrado" />
-        : <div className="flex flex-col gap-2">
-            {historico.map(h=>(
-              <div key={h.dia} className="p-3 rounded-xl flex justify-between items-center gap-3 flex-wrap" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
-                <div>
-                  <b style={{color:'var(--t1)',fontSize:'13px'}}>{new Date(h.dia+'T00:00:00').toLocaleDateString('pt-BR')}</b>
-                  {h.fechado && <span style={{fontSize:'9px',color:'var(--gn)',marginLeft:'6px'}}>✓ fechado</span>}
-                  <div style={{color:'var(--t2)',fontSize:'11px'}}>{h.madeira?`Madeira ${h.madeira} · `:''}{h._qtd} pacote(s)</div>
-                </div>
-                <div style={{display:'flex',gap:'18px',alignItems:'center',flexWrap:'wrap',justifyContent:'flex-end'}}>
-                  <div style={{textAlign:'center'}}>
-                    <div style={{fontSize:'8px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Tanque</div>
-                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--cy)'}}>{m3fmt(h._tanque)} m³</div>
-                  </div>
-                  <div style={{textAlign:'center'}}>
-                    <div style={{fontSize:'8px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Produzido</div>
-                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--gn)'}}>{m3fmt(h._m3)} m³</div>
-                  </div>
-                  <div style={{textAlign:'center'}}>
-                    <div style={{fontSize:'8px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Renda</div>
-                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--pu)'}}>{h._renda ? h._renda.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—'}</div>
-                  </div>
-                </div>
-                <div className="flex gap-1.5">
-                  <Btn onClick={()=>{ setDia(h.dia); setAba('lancamento') }} size="sm" variant="secondary">👁️ Abrir / Imprimir</Btn>
-                  <Btn onClick={()=>reabrirDiaNasGrades(h.dia)} size="sm" variant="secondary">✏️ Reabrir</Btn>
-                  <Btn onClick={()=>excluirDia(h)} size="sm" variant="danger">🗑️</Btn>
-                </div>
-              </div>
-            ))}
+      {/* KPIs tech */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(92px,1fr))',gap:'7px',marginBottom:'14px'}}>
+        {[
+          {lbl:'Pacotes hoje', val:String(qtd), cor:'#a78bfa', ic:'📦'},
+          {lbl:'m³ hoje', val:m3fmt(totalM3), cor:'#22c55e', ic:'🪵'},
+          {lbl:'Média min/pct', val:mediaMin!=null?mediaMin.toFixed(1):'—', cor:'#38bdf8', ic:'⏱️'},
+          {lbl:`Prod. mês (${nomeMes})`, val:m3fmt(mesM3), cor:'#f97316', ic:'📅'},
+          {lbl:`Renda mês (${nomeMes})`, val:mesRenda!=null?mesRenda.toFixed(2):'—', cor:'#a78bfa', ic:'📈'},
+        ].map((k,i)=>(
+          <div key={i} className="rounded-xl" style={{position:'relative',overflow:'hidden',padding:'8px 9px',
+            background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border:'1px solid var(--bd)',
+            boxShadow:'0 6px 18px -16px rgba(0,0,0,.7)'}}>
+            <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:k.cor,boxShadow:`0 0 12px ${k.cor}`}} />
+            <div style={{fontSize:'7.5px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.3px',fontWeight:700,lineHeight:1.2,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{k.lbl}</div>
+            <div style={{fontSize:'15px',fontWeight:800,color:'var(--t1)',marginTop:'2px',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px',whiteSpace:'nowrap'}}>{k.val}</div>
           </div>
-      ) : (
-      <>
-      {/* Cabeçalho do dia — oculto no modo maximizado */}
-      {!maximizado && <>
-      {fechado && (
-        <div className="rounded-xl p-2 mb-2" style={{background:'rgba(48,184,79,.1)',border:'1px solid rgba(48,184,79,.3)',fontSize:'11px',color:'var(--gn)'}}>
-          ✓ Este dia está fechado. Você ainda pode editar/excluir pacotes e lançar novos abaixo.
-        </div>
-      )}
-      <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid var(--bd)',boxShadow:'var(--shadow)'}}>
-        <div style={{fontSize:'10px',fontWeight:700,color:'var(--cy)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>📅 Produção do dia</div>
-        <div className="grid grid-cols-2 gap-x-3">
-          <Input label="Dia *" value={dia} onChange={setDia} type="date" />
-          <Input label="Madeira do dia" value={cab.madeira} onChange={(v:string)=>setCab((e:any)=>({...e,madeira:v}))} placeholder="Ex: 18 a 24" />
-        </div>
-        <div className="grid grid-cols-2 gap-x-3">
-          <Input label="m³ do tanque" value={cab.tanque_m3} onChange={(v:string)=>setCab((e:any)=>({...e,tanque_m3:v}))} type="text" inputMode="decimal" pattern="[0-9.,]*" placeholder="0.000" />
-          <Input label="Sobra do tanque (m³)" value={cab.sobra_m3} onChange={(v:string)=>setCab((e:any)=>({...e,sobra_m3:v}))} type="text" inputMode="decimal" pattern="[0-9.,]*" placeholder="0.000" />
-        </div>
-        <div style={{fontSize:'11px',color:'var(--cy)',fontWeight:700,marginBottom:'8px'}}>Tanque laminado: {m3fmt(tanqueLiq)} m³</div>
-        <div className="flex gap-2 flex-wrap">
-          <Btn onClick={salvarCabecalho} variant="primary" size="sm">💾 Salvar dados do dia</Btn>
-          <Btn onClick={fecharDia} variant="secondary" size="sm">🔒 Fechar dia</Btn>
-          <Btn onClick={imprimirProducaoDia} variant="secondary" size="sm">🖨️ Imprimir produção</Btn>
-        </div>
-      </div>
-      </>}
-
-      {/* Dia atual (compacto) quando maximizado, p/ saber onde está lançando */}
-      {maximizado && (
-        <div className="rounded-xl p-2 mb-2 flex items-center justify-between" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
-          <Input label="Dia" value={dia} onChange={setDia} type="date" className="!mb-0" />
-          <div style={{textAlign:'right'}}>
-            <div style={{fontSize:'9px',color:'var(--t3)'}}>Pacotes · Total</div>
-            <div style={{fontSize:'14px',fontWeight:800,color:'var(--gn)'}}>{pacotes.length} · {m3fmt(totalM3)} m³</div>
-          </div>
-        </div>
-      )}
-
-      {/* Seções por tipo de lâmina */}
-      {TIPOS.map(t=> (
-        <Secao key={t.cat} cat={t.cat} label={t.label} cor={t.cor}
-          arr={grades[t.cat]||[]} saving={saving}
-          setLin={setLin} addLinha={addLinha} delLinha={delLinha} salvarCategoria={salvarCategoria} />
-      ))}
-
-      {/* Resumo do dia — oculto no maximizado (já aparece compacto no topo) */}
-      {!maximizado && (
-      <div className="rounded-xl p-3 mb-3" style={{background:'var(--s2)',border:'1px solid var(--bd)',display:'flex',justifyContent:'space-around',textAlign:'center'}}>
-        <div><div style={{fontSize:'9px',color:'var(--t3)'}}>Pacotes</div><div style={{fontSize:'18px',fontWeight:800,color:'var(--t1)'}}>{pacotes.length}</div></div>
-        <div><div style={{fontSize:'9px',color:'var(--t3)'}}>Total m³</div><div style={{fontSize:'18px',fontWeight:800,color:'var(--gn)'}}>{m3fmt(totalM3)}</div></div>
-      </div>
-      )}
-
-      {/* Lista de pacotes do dia — oculta no maximizado */}
-      {!maximizado && (
-      loading ? <Empty icon="⏳" text="Carregando..." /> :
-        pacotes.length===0 ? <Empty icon="📦" text="Nenhum pacote lançado neste dia." /> : (
-        <div className="flex flex-col gap-2">
-          {pacotes.map(p => (
-            <div key={p.id} className="rounded-xl p-2 flex justify-between items-center" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
-              <div>
-                <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)'}}>
-                  Nº {String(p.numero).padStart(6,'0')} <span style={{fontSize:'11px',fontWeight:600,color:'var(--cy)',textTransform:'uppercase'}}>· {p.categoria}</span>
-                </div>
-                <div style={{fontSize:'10px',color:'var(--t3)'}}>
-                  {usaFolhas(p.categoria) ? `${p.folhas} folhas` : `alt ${p.altura}`} · <b style={{color:'var(--gn)'}}>{m3fmt(p.volume_m3)} m³</b>
-                </div>
-              </div>
-              <div className="flex gap-1">
-                <button onClick={()=>setEditPacote({ id:p.id, categoria:p.categoria,
-                  _esp: usaFolhas(p.categoria)?String(((p.espessura||0)*1000)):'', _comp:String(p.comprimento??''), _larg:String(p.largura??''),
-                  _folhas: usaFolhas(p.categoria)?String(p.folhas??''):'', _altura: usaFolhas(p.categoria)?'':String(p.altura??''),
-                  numero:p.numero })} style={{fontSize:'15px'}}>✏️</button>
-                <button onClick={()=>imprimirEtiqueta(p)} style={{fontSize:'15px'}}>🏷️</button>
-                <button onClick={()=>del(p.id,p.numero)} style={{color:'var(--rd)',fontSize:'15px'}}>🗑️</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )
-      )}
-      </>
-      )}
-      </div>
-
-      {/* Modal de edição rápida de um pacote */}
-      <Modal open={!!editPacote} onClose={()=>setEditPacote(null)} title={editPacote?`Corrigir pacote #${editPacote.numero} (${editPacote.categoria})`:''}
-        footer={<><Btn onClick={()=>setEditPacote(null)}>Cancelar</Btn><Btn onClick={salvarEdicaoPacote} variant="primary">Salvar correção</Btn></>}>
-        {editPacote && (usaFolhas(editPacote.categoria) ? (
-          <>
-            <div className="grid grid-cols-2 gap-x-3">
-              <Input label="Espessura (mm)" value={editPacote._esp} onChange={(v:string)=>setEditPacote((e:any)=>({...e,_esp:v}))} type="text" inputMode="decimal" pattern="[0-9.,]*" />
-              <Input label="Nº folhas" value={editPacote._folhas} onChange={(v:string)=>setEditPacote((e:any)=>({...e,_folhas:v}))} type="text" inputMode="numeric" pattern="[0-9]*" />
-            </div>
-            <div className="grid grid-cols-2 gap-x-3">
-              <Input label="Comprimento" value={editPacote._comp} onChange={(v:string)=>setEditPacote((e:any)=>({...e,_comp:v}))} type="text" inputMode="decimal" pattern="[0-9.,]*" />
-              <Input label="Largura" value={editPacote._larg} onChange={(v:string)=>setEditPacote((e:any)=>({...e,_larg:v}))} type="text" inputMode="decimal" pattern="[0-9.,]*" />
-            </div>
-          </>
-        ) : (
-          <>
-            <Input label="Altura" value={editPacote._altura} onChange={(v:string)=>setEditPacote((e:any)=>({...e,_altura:v}))} type="text" inputMode="decimal" pattern="[0-9.,]*" />
-            <div className="grid grid-cols-2 gap-x-3">
-              <Input label="Comprimento" value={editPacote._comp} onChange={(v:string)=>setEditPacote((e:any)=>({...e,_comp:v}))} type="text" inputMode="decimal" pattern="[0-9.,]*" />
-              <Input label="Largura" value={editPacote._larg} onChange={(v:string)=>setEditPacote((e:any)=>({...e,_larg:v}))} type="text" inputMode="decimal" pattern="[0-9.,]*" />
-            </div>
-          </>
         ))}
-        {editPacote && (
-          <div style={{fontSize:'13px',fontWeight:800,color:'var(--gn)',marginTop:'6px'}}>
-            Novo m³: {m3fmt(volLinha(editPacote.categoria, { espessura:editPacote._esp, comprimento:editPacote._comp, largura:editPacote._larg, folhas:editPacote._folhas, altura:editPacote._altura }))}
-          </div>
-        )}
-      </Modal>
-    </div>
-  )
-}
+      </div>
 
-// ── Seção de grade de uma categoria (componente de TOPO p/ não perder foco) ──
-function Secao({ cat, label, cor, arr, saving, setLin, addLinha, delLinha, salvarCategoria }:{
-  cat:string; label:string; cor:string; arr:any[]; saving:string;
-  setLin:(cat:string,i:number,campo:string,v:string)=>void;
-  addLinha:(cat:string)=>void; delLinha:(cat:string,i:number)=>void;
-  salvarCategoria:(cat:string,imprimir:boolean)=>void;
-}) {
-  const total = arr.reduce((s,l)=> s + volLinha(cat, l), 0)
-  const folhas = usaFolhas(cat)
-  return (
-    <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:`2px solid ${cor}`}}>
-      <div style={{fontSize:'13px',fontWeight:800,color:cor,marginBottom:'8px'}}>{label}</div>
 
-      {arr.length>0 && (
-        folhas ? (
-          <div className="grid gap-1 mb-1" style={{gridTemplateColumns:'18px 1fr 1fr 1fr 1fr 64px 20px'}}>
-            <div style={hdr}>#</div><div style={hdr}>Esp(mm)</div><div style={hdr}>Comp</div><div style={hdr}>Larg</div><div style={hdr}>Folhas</div><div style={{...hdr,textAlign:'right'}}>m³</div><div></div>
-            {arr.map((l,i)=>(
-              <div key={i} style={{display:'contents'}}>
-                <div style={cel}>{i+1}</div>
-                <input style={inG} type="text" inputMode="decimal" pattern="[0-9.,]*" value={l.espessura} onChange={e=>setLin(cat,i,'espessura',e.target.value)} placeholder="2,6" />
-                <input style={inG} type="text" inputMode="decimal" pattern="[0-9.,]*" value={l.comprimento} onChange={e=>setLin(cat,i,'comprimento',e.target.value)} />
-                <input style={inG} type="text" inputMode="decimal" pattern="[0-9.,]*" value={l.largura} onChange={e=>setLin(cat,i,'largura',e.target.value)} />
-                <input style={inG} type="text" inputMode="numeric" pattern="[0-9]*" value={l.folhas} onChange={e=>setLin(cat,i,'folhas',e.target.value)} />
-                <div style={{...cel,textAlign:'right',color:'var(--gn)',fontWeight:700}}>{m3fmt(volLinha(cat,l))}</div>
-                <button onClick={()=>delLinha(cat,i)} style={{color:'var(--rd)',fontSize:'13px'}}>✕</button>
+      {/* Gráfico produção semanal */}
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 30 dias (toque num dia p/ ver os tipos)</div>
+      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" onBarClick={(dia)=>setDiaSel(dia)} selDia={diaSel} />
+
+      {/* Detalhamento por tipo do DIA SELECIONADO (clicável no gráfico) */}
+      {(() => {
+        const ORD: Record<string,number> = { capa:0, capinha:1, retalho:2, aproveitamento:3 }
+        const LBL: Record<string,string> = { capa:'Capa', capinha:'Miolo', retalho:'Retalho', aproveitamento:'Aproveit.' }
+        const COR: Record<string,string> = { capa:'#2f9e5a', capinha:'#3b82f6', retalho:'#e8a21c', aproveitamento:'#8b5cf6' }
+        const mapaDia = tiposPorDia[diaSel] || {}
+        const linhas = Object.entries(mapaDia)
+          .map(([k,m])=>{ const [tipo,esp]=k.split('|'); return { tipo, esp, m:Number(m)||0 } })
+          .filter(x=>x.m>0)
+          .sort((a,b)=> (ORD[a.tipo]??9)-(ORD[b.tipo]??9) || (Number(a.esp)||0)-(Number(b.esp)||0))
+        const rot = diaSel ? diaSel.split('-').reverse().join('/') : ''
+        return (
+          <div style={{marginTop:'10px',marginBottom:'6px',padding:'10px 12px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
+            <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>Produzido por tipo — {rot||'—'}</div>
+            {linhas.length===0 ? (
+              <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem produção lançada neste dia.</div>
+            ) : (
+              <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
+                {linhas.map((x,i)=>(
+                  <div key={i} style={{display:'flex',alignItems:'center',gap:'6px',background:'var(--s1)',border:`1px solid var(--bd)`,borderRadius:'10px',padding:'6px 10px'}}>
+                    <span style={{width:'8px',height:'8px',borderRadius:'50%',background:COR[x.tipo]||'#888',display:'inline-block'}} />
+                    <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)'}}>{LBL[x.tipo]||x.tipo}</span>
+                    {x.esp && <span style={{fontSize:'11px',color:'var(--t3)'}}>{x.esp}mm</span>}
+                    <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e'}}>{x.m.toFixed(3)} m³</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid gap-1 mb-1" style={{gridTemplateColumns:'18px 1fr 1fr 1fr 64px 20px'}}>
-            <div style={hdr}>#</div><div style={hdr}>Altura</div><div style={hdr}>Comp</div><div style={hdr}>Larg</div><div style={{...hdr,textAlign:'right'}}>m³</div><div></div>
-            {arr.map((l,i)=>(
-              <div key={i} style={{display:'contents'}}>
-                <div style={cel}>{i+1}</div>
-                <input style={inG} type="text" inputMode="decimal" pattern="[0-9.,]*" value={l.altura} onChange={e=>setLin(cat,i,'altura',e.target.value)} />
-                <input style={inG} type="text" inputMode="decimal" pattern="[0-9.,]*" value={l.comprimento} onChange={e=>setLin(cat,i,'comprimento',e.target.value)} />
-                <input style={inG} type="text" inputMode="decimal" pattern="[0-9.,]*" value={l.largura} onChange={e=>setLin(cat,i,'largura',e.target.value)} />
-                <div style={{...cel,textAlign:'right',color:'var(--gn)',fontWeight:700}}>{m3fmt(volLinha(cat,l))}</div>
-                <button onClick={()=>delLinha(cat,i)} style={{color:'var(--rd)',fontSize:'13px'}}>✕</button>
-              </div>
-            ))}
+            )}
           </div>
         )
-      )}
+      })()}
 
-      <div className="flex items-center gap-2 flex-wrap mt-1">
-        <Btn onClick={()=>addLinha(cat)} size="sm" style={{background:cor,color:'#fff',border:'none'}}>+ Lançamento</Btn>
-        {arr.length>0 && <>
-          <span style={{fontSize:'12px',fontWeight:800,color:'var(--gn)'}}>{arr.length} linha(s) · Total: {m3fmt(total)} m³</span>
-          <Btn onClick={()=>salvarCategoria(cat,false)} size="sm" variant="primary" disabled={saving===cat}>{saving===cat?'Salvando...':`💾 Salvar ${arr.length} pacote(s)`}</Btn>
-          <Btn onClick={()=>salvarCategoria(cat,true)} size="sm" variant="secondary" disabled={saving===cat}>🏷️ + Etiquetas</Btn>
-        </>}
-      </div>
+      {/* Gráfico tempo médio entre pacotes */}
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — últimos 30 dias</div>
+      <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} cor="#38bdf8" compacto />
     </div>
   )
 }
-
-const hdr: React.CSSProperties = { fontSize:'8px', color:'var(--t3)', textTransform:'uppercase', fontWeight:700, padding:'2px' }
-const cel: React.CSSProperties = { fontSize:'11px', color:'var(--t2)', display:'flex', alignItems:'center', justifyContent:'center' }
-const inG: React.CSSProperties = { width:'100%', background:'var(--s2)', border:'1px solid var(--bd)', borderRadius:'6px', padding:'5px 6px', color:'var(--t1)', fontSize:'11px', outline:'none' }
