@@ -19,6 +19,8 @@ import type { UserProfile } from '@/types'
 // ═══════════════════════════════════════════════════════════════
 
 const usaFolhas = (cat:string) => cat === 'capa' || cat === 'capinha'
+// volume do pacote já com o desconto do retalho (-10%) aplicado — para não dar furo no estoque
+const volDesc = (p:any) => { const m = Number(p.volume_m3)||0; return (p.categoria==='retalho') ? m*0.9 : m }
 const m3fmt = (v:number) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})
 // aceita vírgula OU ponto (o operador digita 2,6)
 const num = (v:any) => parseFloat(String(v==null?'':v).replace(',', '.')) || 0
@@ -61,8 +63,8 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     const dias = (data||[]).map((d:any)=>d.dia)
     let resumo:Record<string,{qtd:number,m3:number}> = {}
     if (dias.length>0) {
-      const { data: pk } = await supabase.from('producao_pacotes').select('dia,volume_m3').in('dia', dias)
-      ;(pk||[]).forEach((p:any)=>{ const r = resumo[p.dia]||{qtd:0,m3:0}; r.qtd++; r.m3+=(+p.volume_m3||0); resumo[p.dia]=r })
+      const { data: pk } = await supabase.from('producao_pacotes').select('dia,categoria,volume_m3').in('dia', dias)
+      ;(pk||[]).forEach((p:any)=>{ const r = resumo[p.dia]||{qtd:0,m3:0}; r.qtd++; r.m3+=volDesc(p); resumo[p.dia]=r })
     }
     setHistorico((data||[]).map((d:any)=>{
       const prod = resumo[d.dia]?.m3||0                             // total produzido (soma dos pacotes)
@@ -79,7 +81,7 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     const tanque = cab.tanque_m3 ? num(cab.tanque_m3) : 0
     const sobra  = cab.sobra_m3  ? num(cab.sobra_m3)  : 0
     const tanqueLiquido = tanque - sobra               // tanque laminado efetivo
-    const produzido = pacotes.reduce((s,p)=>s+(+p.volume_m3||0),0)  // soma dos pacotes do dia
+    const produzido = pacotes.reduce((s,p)=>s+volDesc(p),0)  // soma dos pacotes do dia
     const CONV = 1.4
 
     // 1) marca o dia como fechado
@@ -132,8 +134,8 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
         .select('tanque_m3,sobra_m3,madeira,fechado').eq('dia',diaAlvo).maybeSingle()
       if (!cabDia?.fechado) return
       const { data: pks } = await supabase.from('producao_pacotes')
-        .select('volume_m3').eq('dia',diaAlvo)
-      const produzido = (pks||[]).reduce((s:number,p:any)=>s+(+p.volume_m3||0),0)
+        .select('categoria,volume_m3').eq('dia',diaAlvo)
+      const produzido = (pks||[]).reduce((s:number,p:any)=>s+volDesc(p),0)
       const tanqueLiquido = (+cabDia.tanque_m3||0) - (+cabDia.sobra_m3||0)
       // recria o lançamento do dia
       let delQ = supabase.from('production_records').delete().eq('prod_date', diaAlvo)
