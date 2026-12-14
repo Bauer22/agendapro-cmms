@@ -273,13 +273,17 @@ export default function RomaneioLamina({ profile }: Props) {
       yR = drawGrupo('capinha', 'CAPINHA', xR, yR)
       yR = drawGrupo('aproveitamento', 'APROVEITAMENTO', xR, yR)
 
+      // carga total recalculada dos itens (retalho com -10%), para sempre bater com as tabelas
+      const somaCat = (cat:string)=> (porCat[cat]||[]).reduce((s:number,it:any)=>s+(Number(it.vol)||0),0)
+      const cargaTotalPDF = somaCat('capa') + somaCat('capinha') + somaCat('aproveitamento') + somaCat('retalho')*0.9
+
       let y = Math.max(yL, yR) + 8
       const pageH = doc.internal.pageSize.getHeight()
       if (y > pageH - 30) y = pageH - 30
       doc.setFillColor(249,115,22); doc.rect(marginL, y, pageW-marginL*2, 11, 'F')
       doc.setTextColor(255,255,255); doc.setFontSize(12); doc.setFont('helvetica','bold')
       doc.text('CARGA TOTAL', marginL+4, y+7.5)
-      doc.text(n3(rom.carga_total)+' m³', pageW-marginL-4, y+7.5, {align:'right'})
+      doc.text(n3(cargaTotalPDF)+' m³', pageW-marginL-4, y+7.5, {align:'right'})
       y += 17
       doc.setTextColor(0,0,0); doc.setFontSize(9); doc.setFont('helvetica','bold')
       doc.text(`CHAPA: ${rom.chapa_qtd||'—'}        CHAPINHA: ${rom.chapa_medida||'—'}`, marginL, y); y += 9
