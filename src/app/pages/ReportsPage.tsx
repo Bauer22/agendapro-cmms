@@ -616,34 +616,56 @@ export default function ReportsPage({ profile, can }: Props) {
         doc.setFontSize(12); doc.setTextColor(0,0,0); doc.setFont('helvetica','bold')
         doc.text('Conta Corrente Simplificada', 12, y)
         y += 4
-        if (saldo) {
-          const freteDev = +saldo.frete_devido||0
-          const fretePg  = +saldo.frete_pago||0
-          const totalFretes = freteDev + fretePg
-          // Compras que compõem o saldo: usa o valor da view se existir, senão o total real da tabela de compras
-          const comprasCC = (saldo.total_compras != null) ? (+saldo.total_compras||0) : totCompraV
-          const linhasCC: [string,string][] = [
-            ['Total de compras (madeira)', 'R$ '+fmtR(comprasCC)],
-            ['Total de vendas', 'R$ '+fmtR(+saldo.total_vendas||0)],
-            ['Total de recebimentos', 'R$ '+fmtR(+saldo.total_recebido||0)],
-            ['Total de fretes', 'R$ '+fmtR(totalFretes)],
+        {
+          // ─── BLOCO 1: Movimento DO PERÍODO (bate com as tabelas acima) ───
+          const saldoPeriodo = tVendas + tRecebido - tCompras - tPago  // >0 a receber / <0 a pagar
+          const linhasPer: [string,string][] = [
+            ['Compras no período', 'R$ '+fmtR(tCompras)],
+            ['Pago no período', 'R$ '+fmtR(tPago)],
+            ['Vendas no período', 'R$ '+fmtR(tVendas)],
+            ['Recebido no período', 'R$ '+fmtR(tRecebido)],
           ]
           autoTable(doc, {
             startY: y + 2,
-            body: linhasCC.map(l=>[l[0], l[1]]),
-            foot: [[`SALDO ${(+saldo.saldo_final||0) >= 0 ? 'A RECEBER' : 'A PAGAR'}`, 'R$ '+fmtR(Math.abs(+saldo.saldo_final||0))]],
+            head: [['Movimento do período', '']],
+            body: linhasPer.map(l=>[l[0], l[1]]),
+            foot: [[`SALDO DO PERÍODO ${saldoPeriodo >= 0 ? '(a receber)' : '(a pagar)'}`, 'R$ '+fmtR(Math.abs(saldoPeriodo))]],
             styles: { fontSize:9, cellPadding:3 },
             columnStyles: { 0:{cellWidth:'auto'}, 1:{halign:'right',cellWidth:55,fontStyle:'bold'} },
+            headStyles: { fillColor:[30,58,110], textColor:[255,255,255], fontStyle:'bold', fontSize:9 },
             bodyStyles: { textColor:[30,30,30] },
-            footStyles: {
-              fillColor: (+saldo.saldo_final||0)>=0 ? [16,185,129] : [220,80,80],
-              textColor:[255,255,255], fontStyle:'bold', fontSize:11,
-            },
+            footStyles: { fillColor: saldoPeriodo>=0 ? [16,185,129] : [220,80,80], textColor:[255,255,255], fontStyle:'bold', fontSize:10 },
             alternateRowStyles: { fillColor:[245,247,250] },
             theme:'grid',
           })
-          y = (doc as any).lastAutoTable.finalY + 10
-        } else {
+          y = (doc as any).lastAutoTable.finalY + 8
+
+          // ─── BLOCO 2: Saldo REAL da conta corrente (acumulado, todo o histórico) ───
+          if (saldo) {
+            const linhasReal: [string,string][] = [
+              ['Total de compras (histórico)', 'R$ '+fmtR(+saldo.total_compras||0)],
+              ['Total pago (histórico)', 'R$ '+fmtR(+saldo.total_pago||0)],
+              ['Total de vendas (histórico)', 'R$ '+fmtR(+saldo.total_vendas||0)],
+              ['Total recebido (histórico)', 'R$ '+fmtR(+saldo.total_recebido||0)],
+            ]
+            if (y > 235) { doc.addPage(); y = 20 }
+            autoTable(doc, {
+              startY: y + 2,
+              head: [['Saldo real da conta corrente (acumulado)', '']],
+              body: linhasReal.map(l=>[l[0], l[1]]),
+              foot: [[`SALDO ${(+saldo.saldo_final||0) >= 0 ? 'A RECEBER' : 'A PAGAR'}`, 'R$ '+fmtR(Math.abs(+saldo.saldo_final||0))]],
+              styles: { fontSize:9, cellPadding:3 },
+              columnStyles: { 0:{cellWidth:'auto'}, 1:{halign:'right',cellWidth:55,fontStyle:'bold'} },
+              headStyles: { fillColor:[80,80,90], textColor:[255,255,255], fontStyle:'bold', fontSize:9 },
+              bodyStyles: { textColor:[30,30,30] },
+              footStyles: { fillColor: (+saldo.saldo_final||0)>=0 ? [16,185,129] : [220,80,80], textColor:[255,255,255], fontStyle:'bold', fontSize:11 },
+              alternateRowStyles: { fillColor:[245,247,250] },
+              theme:'grid',
+            })
+            y = (doc as any).lastAutoTable.finalY + 10
+          }
+        }
+        if (false) {
           doc.setFontSize(9); doc.setFont('helvetica','normal')
           doc.text('Sem movimentação de conta corrente para este parceiro.', 12, y+6)
           y += 12
