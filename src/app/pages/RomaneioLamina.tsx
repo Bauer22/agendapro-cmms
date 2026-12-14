@@ -25,18 +25,10 @@ const TIPOS = [
 const usaFolhas = (cat:string)=> cat==='capa' || cat==='capinha'
 
 // volume de uma linha (espessura em MM → /1000)
-// Desconto aplicado SOMENTE no retalho: cada pacote de retalho é abatido em 10%
+// Desconto do retalho: aplicado SOMENTE no TOTAL do retalho (não por linha)
 const DESC_RETALHO = 0.10
+// volume CHEIO de uma linha (as linhas sempre mostram o valor real)
 function volLinha(cat:string, l:any){
-  const larg = num(l.largura), comp = num(l.comprimento)
-  let v: number
-  if (usaFolhas(cat)) v = num(l.folhas) * comp * larg * (num(l.espessura)/1000)
-  else v = num(l.altura) * comp * larg
-  if (cat==='retalho') v = v * (1 - DESC_RETALHO)   // abate 10% em cada pacote de retalho
-  return v
-}
-// m³ bruto do retalho (sem o desconto) — para mostrar o quanto foi abatido
-function volLinhaBruto(cat:string, l:any){
   const larg = num(l.largura), comp = num(l.comprimento)
   if (usaFolhas(cat)) return num(l.folhas) * comp * larg * (num(l.espessura)/1000)
   return num(l.altura) * comp * larg
@@ -73,7 +65,9 @@ export default function RomaneioLamina({ profile }: Props) {
   // totais ao vivo por categoria + carga total
   const totalCat = (cat:string)=> (grades[cat]||[]).reduce((s,l)=> s + volLinha(cat,l), 0)
   const totalLamina = totalCat('capa') + totalCat('capinha')   // "lâmina" = capa + capinha
-  const totalRetalho = totalCat('retalho') + totalCat('aproveitamento')
+  const retalhoBruto = totalCat('retalho')                       // soma cheia das linhas de retalho
+  const retalhoLiquido = retalhoBruto * (1 - DESC_RETALHO)        // -10% só no total
+  const totalRetalho = retalhoLiquido + totalCat('aproveitamento')// "retalho" (p/ carga/venda) = retalho líquido + aproveitamento
   const cargaTotal = totalLamina + totalRetalho
 
   // edição de grade
@@ -238,9 +232,10 @@ export default function RomaneioLamina({ profile }: Props) {
         if (arr.length===0) return y
         const folhas = usaFolhas(cat)
         const ehRetalho = cat==='retalho'
-        const tot = arr.reduce((s,it)=>s+it.vol,0)       // líquido (já com -10% no retalho)
-        const brutoRet = ehRetalho ? tot/(1-0.10) : tot  // reconstrói o bruto
-        const descRet = brutoRet - tot
+        const tot = arr.reduce((s,it)=>s+it.vol,0)       // soma das linhas (valor CHEIO)
+        const brutoRet = tot                             // bruto = soma das linhas
+        const descRet = ehRetalho ? brutoRet*0.10 : 0    // 10% sobre o total
+        const liqRet = ehRetalho ? brutoRet-descRet : tot // líquido
         const head = folhas ? [['#','Esp','Comp','Larg','Folhas','m³']] : [['#','Alt','Comp','Larg','m³']]
         const body = arr.map((it,i)=> folhas
           ? [String(i+1), String(it.l.espessura), String(it.l.comprimento), String(it.l.largura), String(it.l.folhas), n3(it.vol)]
@@ -251,7 +246,7 @@ export default function RomaneioLamina({ profile }: Props) {
           const mk = (lbl:string,val:string)=>{ const r=Array(nCols).fill(''); r[nCols-2]=lbl; r[nCols-1]=val; return r }
           foot.push(mk('BRUTO', n3(brutoRet)))
           foot.push(mk('-10%', n3(descRet)))
-          foot.push(mk('LÍQUIDO', n3(tot)))
+          foot.push(mk('LÍQUIDO', n3(liqRet)))
         } else {
           foot.push(folhas ? ['','','','','TOTAL', n3(tot)] : ['','','','TOTAL', n3(tot)])
         }
@@ -494,8 +489,9 @@ function Secao({ cat, label, cor, arr, setLin, addLinha, delLinha }:{
   const total = arr.reduce((s,l)=> s + volLinha(cat, l), 0)
   const folhas = usaFolhas(cat)
   const ehRetalho = cat==='retalho'
-  const totalBruto = ehRetalho ? arr.reduce((s,l)=> s + volLinhaBruto(cat, l), 0) : total
-  const descValor = totalBruto - total
+  const totalBruto = total                                  // soma das linhas (cheia)
+  const descValor = ehRetalho ? totalBruto*0.10 : 0         // 10% sobre o total
+  const totalLiquido = ehRetalho ? totalBruto-descValor : total
   return (
     <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:`2px solid ${cor}`}}>
       <div style={{fontSize:'13px',fontWeight:800,color:cor,marginBottom:'8px'}}>{label}</div>
@@ -537,7 +533,7 @@ function Secao({ cat, label, cor, arr, setLin, addLinha, delLinha }:{
         <Btn onClick={()=>addLinha(cat)} size="sm" style={{background:cor,color:'#fff',border:'none'}}>+ Lançamento</Btn>
         {arr.length>0 && ehRetalho && (
           <span style={{fontSize:'12px',fontWeight:700,color:'var(--t3)'}}>
-            Bruto: {n3(totalBruto)} m³ · <span style={{color:'#e8822c'}}>−10% ({n3(descValor)} m³)</span> · <b style={{color:'var(--gn)'}}>Líquido: {n3(total)} m³</b>
+            Bruto: {n3(totalBruto)} m³ · <span style={{color:'#e8822c'}}>−10% ({n3(descValor)} m³)</span> · <b style={{color:'var(--gn)'}}>Líquido: {n3(totalLiquido)} m³</b>
           </span>
         )}
         {arr.length>0 && !ehRetalho && <span style={{fontSize:'12px',fontWeight:800,color:'var(--gn)'}}>Total: {n3(total)} m³</span>}
