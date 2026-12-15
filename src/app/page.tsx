@@ -97,14 +97,26 @@ export default function App() {
   const [roleModules, setRoleModules] = useState<Record<string,string[]>>({})  // abas por perfil (definido pelo master)
   const [userPerms, setUserPerms] = useState<Record<string,{edit:boolean;del:boolean}>>({})
 
+  // Inicializa TODAS as permissões antes de liberar a tela (evita flash de abas)
+  async function initUser(uid: string) {
+    setLoading(true); setSplashDone(false)
+    try {
+      await Promise.all([
+        loadRoleModules(),
+        loadUserModules(uid),
+        loadProfile(uid),   // já aguarda loadCompanyModules internamente
+      ])
+    } finally {
+      setLoading(false); setSplashDone(true)
+    }
+  }
+
   // Auth init
   useEffect(() => {
-    loadRoleModules()
     supabase.auth.getSession().then(({ data }) => {
       if (data.session?.user) {
         setUser(data.session.user)
-        loadProfile(data.session.user.id)
-        loadUserModules(data.session.user.id)
+        initUser(data.session.user.id)
       } else {
         setLoading(false)
         setSplashDone(true)
@@ -113,8 +125,7 @@ export default function App() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_ev, session) => {
       if (session?.user) {
         setUser(session.user)
-        loadProfile(session.user.id)
-        loadUserModules(session.user.id)
+        initUser(session.user.id)
       } else {
         setUser(null); setProfile(null); setLoading(false); setSplashDone(true)
       }
@@ -167,8 +178,10 @@ export default function App() {
           name = email.split('@')[0].replace(/[._]/g,' ').replace(/\w/g,(c:string)=>c.toUpperCase())
           await supabase.from('profiles').update({ display_name: name, email }).eq('id', uid)
         }
+        // Carrega os módulos da empresa ANTES de mostrar o menu, senão aparece
+        // um flash com todas as abas até a permissão chegar (vazamento visual).
+        if (data.company_id) await loadCompanyModules(data.company_id)
         setProfile({ ...data, display_name: name, email: data.email || email })
-        if (data.company_id) loadCompanyModules(data.company_id)
         // Landing: operador de checklist abre direto na aba Checklist (não vê Início)
         if (data.role === 'op_checklist') setPage('chk_fill')
       } else {
@@ -178,7 +191,7 @@ export default function App() {
         setProfile({ id: uid, email, role: 'viewer', display_name: name } as any)
       }
     } catch(e) { console.error(e) }
-    finally { setTimeout(() => { setLoading(false); setSplashDone(true) }, 300) }
+    // loading/splash são liberados por initUser, após TODAS as permissões carregarem
   }
   const logout = useCallback(async () => {
     await supabase.auth.signOut()
@@ -313,6 +326,8 @@ export default function App() {
   ]
 
   const NAV = ALL_NAV.filter(n => {
+    // Sem perfil carregado ainda = não mostra NADA (evita flash de abas sem permissão)
+    if (!profile) return false
     // id usado para PERMISSÃO: sub-abas virtuais (ex: cad_clientes) herdam de 'cadastros'
     const pid = n.perm || n.id
     if (profile?.role === 'superadmin') return true
