@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useCallback, lazy, Suspense } from 'react'
+import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react'
 import { supabase } from '@/lib/supabase'
 import type { UserProfile } from '@/types'
 import { ROLES, ROLE_MODULES } from '@/lib/utils'
@@ -92,14 +92,20 @@ export default function App() {
   const [page, setPage]    = useState<Page>('dashboard')
   const [grupoAberto, setGrupoAberto] = useState<string|null>(null)
   const [splashDone, setSplashDone] = useState(false)
+  const [permsReady, setPermsReady] = useState(false)  // true só quando perfil + permissões carregaram
   const [userModules, setUserModules] = useState<string[]>([])
   const [companyModules, setCompanyModules] = useState<string[]|null>(null)
   const [roleModules, setRoleModules] = useState<Record<string,string[]>>({})  // abas por perfil (definido pelo master)
   const [userPerms, setUserPerms] = useState<Record<string,{edit:boolean;del:boolean}>>({})
 
-  // Inicializa TODAS as permissões antes de liberar a tela (evita flash de abas)
+  // Inicializa TODAS as permissões antes de liberar a tela (evita flash de abas).
+  // initingFor guarda qual uid já está sendo inicializado, para não rodar 2x
+  // (getSession + onAuthStateChange disparam juntos ao montar).
+  const initingRef = useRef<string|null>(null)
   async function initUser(uid: string) {
-    setLoading(true); setSplashDone(false)
+    if (initingRef.current === uid) return   // já inicializando este usuário
+    initingRef.current = uid
+    setPermsReady(false); setLoading(true); setSplashDone(false)
     try {
       await Promise.all([
         loadRoleModules(),
@@ -107,7 +113,7 @@ export default function App() {
         loadProfile(uid),   // já aguarda loadCompanyModules internamente
       ])
     } finally {
-      setLoading(false); setSplashDone(true)
+      setPermsReady(true); setLoading(false); setSplashDone(true)
     }
   }
 
@@ -127,7 +133,8 @@ export default function App() {
         setUser(session.user)
         initUser(session.user.id)
       } else {
-        setUser(null); setProfile(null); setLoading(false); setSplashDone(true)
+        initingRef.current = null
+        setUser(null); setProfile(null); setPermsReady(false); setLoading(false); setSplashDone(true)
       }
     })
     return () => subscription.unsubscribe()
@@ -224,7 +231,9 @@ export default function App() {
   }, [profile, userPerms])
 
   // ─── Splash ────────────────────────────────────────────────────────────────
-  if (!splashDone) return (
+  // Mostra o splash até o splash terminar OU (havendo usuário logado) até as
+  // permissões estarem 100% carregadas — assim o menu nunca pisca com abas a mais.
+  if (!splashDone || (user && !permsReady)) return (
     <div className="fixed inset-0 z-50 flex items-center justify-center" style={{background:'var(--bg)',overflow:'hidden'}}>
       <style>{`@keyframes splashSpin{to{transform:rotate(360deg)}} @keyframes splashPulse{0%,100%{opacity:.3}50%{opacity:.7}} @keyframes splashFill{from{width:0}to{width:100%}}`}</style>
       {/* Grid */}
