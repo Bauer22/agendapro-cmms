@@ -53,7 +53,11 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   function lerFila(): any[] { try { return JSON.parse(localStorage.getItem(FILA_KEY)||'[]') } catch { return [] } }
   function gravarFila(arr:any[]) { try { localStorage.setItem(FILA_KEY, JSON.stringify(arr)) } catch {} ; setPendentes(arr) }
 
-  const isGestor = can('users') || profile?.role==='superadmin' || profile?.role==='admin' || profile?.role==='supervisor'
+  // Operadores NUNCA são gestor aqui — veem só as máquinas liberadas em operador_maquinas.
+  // Só cargos de gestão explícitos veem todas as máquinas.
+  const role = String(profile?.role || '')
+  const ehOperador = role==='op_checklist' || role==='operator' || role==='producao'
+  const isGestor = !ehOperador && (role==='superadmin' || role==='admin' || role==='gerente' || role==='supervisor')
 
   useEffect(() => { load() }, [])
 
