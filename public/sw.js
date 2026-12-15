@@ -1,8 +1,10 @@
-// Industrial8 — Service Worker
-// Estratégia: network-first com fallback de cache (dados sempre atualizados
-// quando online; funciona com tela básica quando offline)
+// Industrial8 — Service Worker (auto-update)
+// Estratégia: a cada publicação, muda o CACHE_NAME → o cache antigo é apagado
+// e os clientes recarregam sozinhos. Os arquivos JS/CSS do app NUNCA ficam
+// presos em cache antigo (sempre buscados da rede quando online).
 
-const CACHE_NAME = 'industrial8-v1'
+const SW_VERSION = 'v3-2026-12-15'            // << troque a cada publicação importante
+const CACHE_NAME = 'industrial8-' + SW_VERSION
 const OFFLINE_URL = '/'
 
 const PRECACHE_ASSETS = [
@@ -16,33 +18,42 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS))
   )
+  // ativa o SW novo imediatamente, sem esperar as abas fecharem
   self.skipWaiting()
 })
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
-  )
-  self.clients.claim()
+  event.waitUntil((async () => {
+    // apaga TODOS os caches de versões anteriores
+    const keys = await caches.keys()
+    await Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    await self.clients.claim()
+    // avisa todas as abas abertas que há versão nova → elas recarregam
+    const clients = await self.clients.matchAll({ type: 'window' })
+    clients.forEach((c) => c.postMessage({ type: 'SW_UPDATED', version: SW_VERSION }))
+  })())
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
 })
 
 self.addEventListener('fetch', (event) => {
   const { request } = event
 
-  // Never cache API calls or Supabase requests — always fresh data
-  if (request.url.includes('/api/') || request.url.includes('supabase.co')) {
-    return
-  }
-
-  // Only handle GET requests
+  // Nunca mexer em API / Supabase — dados sempre frescos
+  if (request.url.includes('/api/') || request.url.includes('supabase.co')) return
   if (request.method !== 'GET') return
+
+  const url = new URL(request.url)
+
+  // Arquivos versionados do app (JS/CSS do Next têm hash no nome): network-first.
+  // Se cair a rede, usa o cache; mas online SEMPRE pega a versão nova.
+  const isAppAsset = url.pathname.startsWith('/_next/') || url.pathname.endsWith('.js') || url.pathname.endsWith('.css')
 
   event.respondWith(
     fetch(request)
       .then((response) => {
-        // Cache successful responses for offline fallback
         if (response.ok) {
           const clone = response.clone()
           caches.open(CACHE_NAME).then((cache) => cache.put(request, clone))
@@ -50,8 +61,8 @@ self.addEventListener('fetch', (event) => {
         return response
       })
       .catch(() => {
-        // Offline fallback: try cache, then offline page
-        return caches.match(request).then((cached) => cached || caches.match(OFFLINE_URL))
+        // offline: usa o cache; para navegação, cai na página offline
+        return caches.match(request).then((cached) => cached || (isAppAsset ? undefined : caches.match(OFFLINE_URL)))
       })
   )
 })
