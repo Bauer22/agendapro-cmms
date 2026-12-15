@@ -220,6 +220,115 @@ export default function OSPage({ profile, can }: Props) {
     toast.success('OS excluída'); setView(null); load()
   }
 
+  // Monta a OS como texto e abre o WhatsApp para compartilhar
+  function enviarWhatsOS(o: any) {
+    const L: string[] = []
+    L.push(`*ORDEM DE SERVIÇO — ${o.number}*`)
+    L.push(`${o.title || ''}`)
+    L.push('')
+    L.push(`• Status: ${STATUS_INFO[o.status]?.label || o.status}`)
+    L.push(`• Prioridade: ${PRIO_LABEL[o.priority] || o.priority || '—'}`)
+    if (o.type) L.push(`• Tipo: ${o.type}`)
+    if (o.machine_name) L.push(`• Máquina: ${o.machine_name}`)
+    if (o.sector) L.push(`• Setor: ${o.sector}`)
+    if (o.resp_name) L.push(`• Responsável: ${o.resp_name}`)
+    if (o.open_date) L.push(`• Abertura: ${fmtD(o.open_date)}`)
+    if (o.due_date) L.push(`• Prazo: ${fmtD(o.due_date)}`)
+    if (o.description) { L.push(''); L.push(`*Descrição:*`); L.push(o.description) }
+    // peças
+    try { const p = JSON.parse(o.parts_used||'[]'); if (Array.isArray(p) && p.length) {
+      L.push(''); L.push(`*Peças:*`); p.forEach((it:any)=>L.push(`- ${it.part_name}${it.part_code?` (${it.part_code})`:''}: ${it.qty} ${it.unit||''}`))
+    } } catch {}
+    if (o.solution) { L.push(''); L.push(`*Solução:*`); L.push(o.solution) }
+    L.push('')
+    L.push('_Industrial8 — Gestão Industrial_')
+    const texto = encodeURIComponent(L.join('\n'))
+    window.open(`https://wa.me/?text=${texto}`, '_blank')
+  }
+
+  // Gera o PDF da OS (mesmo padrão visual do romaneio de lâmina)
+  async function gerarPDFos(o: any) {
+    try {
+      const { default: jsPDF } = await import('jspdf')
+      const { default: autoTable } = await import('jspdf-autotable')
+      const { addLogoOnBand } = await import('@/lib/pdf')
+      const doc = new jsPDF()
+      const pageW = doc.internal.pageSize.getWidth()
+
+      // Cabeçalho — banda escura + logo + título
+      doc.setFillColor(6,13,26); doc.rect(0,0,pageW,22,'F')
+      await addLogoOnBand(doc, 22)
+      doc.setTextColor(249,115,22); doc.setFontSize(13); doc.setFont('helvetica','bold')
+      doc.text(`ORDEM DE SERVIÇO — ${o.number}`, 12, 10)
+      doc.setTextColor(226,232,240); doc.setFontSize(8); doc.setFont('helvetica','normal')
+      doc.text(`${o.title||''}`.slice(0,90), 12, 17)
+
+      // Dados principais (tabela de 2 colunas)
+      const linhas: [string,string][] = [
+        ['Status', STATUS_INFO[o.status]?.label || o.status || '—'],
+        ['Prioridade', PRIO_LABEL[o.priority] || o.priority || '—'],
+        ['Tipo', o.type || '—'],
+        ['Máquina', o.machine_name || '—'],
+        ['Setor', o.sector || '—'],
+        ['Responsável', o.resp_name || '—'],
+        ['Abertura', o.open_date ? fmtD(o.open_date) : '—'],
+        ['Prazo', o.due_date ? fmtD(o.due_date) : '—'],
+      ]
+      autoTable(doc, {
+        startY: 28,
+        body: linhas.map(l=>[l[0], l[1]]),
+        theme:'grid', styles:{fontSize:10,cellPadding:3},
+        columnStyles:{0:{cellWidth:45,fontStyle:'bold',fillColor:[240,243,247],textColor:[60,60,60]},1:{cellWidth:'auto'}},
+      })
+      let y = (doc as any).lastAutoTable.finalY + 8
+
+      // Descrição
+      if (o.description) {
+        doc.setFontSize(10); doc.setFont('helvetica','bold'); doc.setTextColor(30,58,110)
+        doc.text('Descrição', 12, y); y += 5
+        doc.setFont('helvetica','normal'); doc.setTextColor(40,40,40); doc.setFontSize(10)
+        const desc = doc.splitTextToSize(String(o.description), pageW-24)
+        doc.text(desc, 12, y); y += desc.length*5 + 6
+      }
+
+      // Peças
+      try { const p = JSON.parse(o.parts_used||'[]'); if (Array.isArray(p) && p.length) {
+        if (y>250){doc.addPage();y=20}
+        doc.setFontSize(10); doc.setFont('helvetica','bold'); doc.setTextColor(30,58,110)
+        doc.text('Peças utilizadas', 12, y); y += 2
+        autoTable(doc, {
+          startY: y+1, head:[['Peça','Código','Qtd']],
+          body: p.map((it:any)=>[it.part_name||'', it.part_code||'', `${it.qty||''} ${it.unit||''}`]),
+          theme:'striped', headStyles:{fillColor:[30,58,110]}, styles:{fontSize:9,cellPadding:2.5},
+        })
+        y = (doc as any).lastAutoTable.finalY + 8
+      } } catch {}
+
+      // Solução
+      if (o.solution) {
+        if (y>250){doc.addPage();y=20}
+        doc.setFillColor(236,250,243); doc.setDrawColor(16,185,129)
+        const sol = doc.splitTextToSize(String(o.solution), pageW-28)
+        doc.roundedRect(10, y, pageW-20, sol.length*5+14, 2, 2, 'FD')
+        doc.setFontSize(10); doc.setFont('helvetica','bold'); doc.setTextColor(16,140,90)
+        doc.text('✓ SOLUÇÃO', 14, y+7)
+        doc.setFont('helvetica','normal'); doc.setTextColor(40,40,40)
+        doc.text(sol, 14, y+13); y += sol.length*5+18
+      }
+
+      // Rodapé — assinatura
+      const pageH = doc.internal.pageSize.getHeight()
+      if (y > pageH-30) { doc.addPage(); y = 30 }
+      doc.setDrawColor(180,180,180); doc.setFontSize(9); doc.setTextColor(90,90,90)
+      doc.text('Executante: ____________________________', 12, pageH-18)
+      doc.text('Supervisor: ____________________________', pageW/2+4, pageH-18)
+
+      doc.save(`${o.number}.pdf`)
+    } catch (e:any) {
+      toast.error('Erro ao gerar PDF: ' + (e?.message||e))
+    }
+  }
+
   const filtered = orders.filter(o => {
     const q = search.toLowerCase()
     const campos = [o.title, o.number, o.machine_name, o.resp_name, o.status, o.priority, o.sector, o.open_date, o.due_date].map(x => (x===null||x===undefined)?'':String(x).toLowerCase())
@@ -318,6 +427,8 @@ export default function OSPage({ profile, can }: Props) {
         <Modal open={!!view} onClose={()=>setView(null)} title={`${view.number} — ${view.title}`}
           footer={<>
             <Btn onClick={()=>setView(null)} variant="secondary" size="md">Fechar</Btn>
+            <Btn onClick={()=>gerarPDFos(view)} variant="secondary" size="md">📄 PDF</Btn>
+            <Btn onClick={()=>enviarWhatsOS(view)} variant="secondary" size="md">💬 WhatsApp</Btn>
             <Btn onClick={()=>openEdit(view)} variant="primary" size="md">✏️ Editar</Btn>
             {can('admin') && <Btn onClick={()=>del(view.id)} variant="danger" size="md">🗑️</Btn>}
           </>}>
