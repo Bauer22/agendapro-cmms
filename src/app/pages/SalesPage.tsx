@@ -740,7 +740,7 @@ export default function SalesPage({ profile, can }: Props) {
         ['VENDAS (NF normais)', money(repVal), [59,130,246]],
         ['NF COMPLEMENTARES', money(totComplVal), [168,85,247]],
         ['TOTAL GERAL', money(totGeralVal), [16,185,129]],
-        ['TONELADAS TOTAIS', totGeralTon.toFixed(2)+' t', [245,158,11]],
+        ['TONELADAS TOTAIS', totGeralTon.toFixed(3)+' t', [245,158,11]],
       ]
       cards.forEach((c,i)=>{
         const cx = 12 + i*(cardW+3)
@@ -794,38 +794,40 @@ export default function SalesPage({ profile, can }: Props) {
         const tonTot = ton + tonCompl
         const valTot = tot + valCompl
         totTonGeral += tonTot; totValGeral += valTot
+        const rsTon = ton>0 ? tot/ton : 0     // valor por tonelada da venda
         linhas.push([
           fmtD(o.sale_date),               // Data NF
           o.invoice||'—',                  // NF
-          ton?ton.toFixed(2):'—',          // Peso
+          ton?ton.toFixed(3):'—',          // Peso
+          rsTon>0?money(rsTon):'—',        // R$/t (valor por tonelada)
           tot>0?money(tot):'—',            // Valor
           o.transportadora_nome||o.driver||'—', // Transportador
           o.client_name||'—',              // Cliente
           datasCompl||'—',                 // Data NF Compl
           nfsCompl||'—',                   // NF Compl
-          tonCompl>0?tonCompl.toFixed(2):'—', // Peso Compl
+          tonCompl>0?tonCompl.toFixed(3):'—', // Peso Compl
           valCompl>0?money(valCompl):'—',  // Valor Compl
-          tonTot.toFixed(2),               // Ton Total
+          tonTot.toFixed(3),               // Ton Total
           money(valTot),                   // Valor Total
         ])
       })
 
       autoTable(doc, {
         startY: y,
-        head: [['Data NF','NF','Peso','Valor','Transportador','Cliente','Data Compl','NF Compl','Peso Compl','Vlr Compl','Ton Total','Valor Total']],
+        head: [['Data NF','NF','Peso','R$/t','Valor','Transportador','Cliente','Data Compl','NF Compl','Peso Compl','Vlr Compl','Ton Total','Valor Total']],
         body: linhas,
-        foot: [['','','','','','','','','','TOTAL', totTonGeral.toFixed(2)+' t', money(totValGeral)]],
-        theme:'grid', headStyles:{fillColor:[30,58,110],fontSize:6.5,textColor:[255,255,255],valign:'middle',cellPadding:{top:2.5,bottom:2.5,left:1.5,right:1.5}}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold',fontSize:7.5,cellPadding:{top:3,bottom:3,left:1.5,right:1.5}},
-        styles:{fontSize:7,cellPadding:{top:2.6,bottom:2.6,left:1.5,right:1.5},valign:'middle',lineColor:[210,210,210]}, margin:{left:8,right:8},
+        foot: [['','','','','','','','','','','TOTAL', totTonGeral.toFixed(3)+' t', money(totValGeral)]],
+        theme:'grid', headStyles:{fillColor:[30,58,110],fontSize:6,textColor:[255,255,255],valign:'middle',cellPadding:{top:2.5,bottom:2.5,left:1.2,right:1.2}}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold',fontSize:7,cellPadding:{top:3,bottom:3,left:1.2,right:1.2}},
+        styles:{fontSize:6.5,cellPadding:{top:2.6,bottom:2.6,left:1.2,right:1.2},valign:'middle',lineColor:[210,210,210]}, margin:{left:7,right:7},
         alternateRowStyles:{fillColor:[244,247,252]},
         columnStyles:{
-          0:{cellWidth:16}, 1:{cellWidth:10,halign:'center'}, 2:{cellWidth:12,halign:'right'}, 3:{cellWidth:20,halign:'right'},
-          4:{cellWidth:'auto'}, 5:{cellWidth:18}, 6:{cellWidth:16}, 7:{cellWidth:12,halign:'center'},
-          8:{cellWidth:14,halign:'right'}, 9:{cellWidth:18,halign:'right'}, 10:{cellWidth:14,halign:'right'}, 11:{cellWidth:20,halign:'right'}
+          0:{cellWidth:15}, 1:{cellWidth:9,halign:'center'}, 2:{cellWidth:11,halign:'right'}, 3:{cellWidth:16,halign:'right'}, 4:{cellWidth:18,halign:'right'},
+          5:{cellWidth:'auto'}, 6:{cellWidth:16}, 7:{cellWidth:14,halign:'center'}, 8:{cellWidth:11,halign:'center'},
+          9:{cellWidth:13,halign:'right'}, 10:{cellWidth:16,halign:'right'}, 11:{cellWidth:13,halign:'right'}, 12:{cellWidth:18,halign:'right'}
         },
         didParseCell: (d:any)=>{
-          // destaca as colunas da complementar (6 a 9) quando preenchidas
-          if (d.section==='body' && d.column.index>=6 && d.column.index<=9 && d.cell.raw!=='—') {
+          // destaca as colunas da complementar (7 a 10) quando preenchidas
+          if (d.section==='body' && d.column.index>=7 && d.column.index<=10 && d.cell.raw!=='—') {
             d.cell.styles.textColor = [107,33,168]
           }
         },
@@ -1414,7 +1416,7 @@ export default function SalesPage({ profile, can }: Props) {
                   <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 32px 50px 48px 64px 76px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
                     <span style={{fontWeight:700}}>{x.nome}</span>
                     <span style={{textAlign:'right',color:'var(--t2)'}}>{x.qtd}</span>
-                    <span style={{textAlign:'right',color:'var(--cy)'}}>{x.tons.toFixed(1)}</span>
+                    <span style={{textAlign:'right',color:'var(--cy)'}}>{x.tons.toFixed(3)}</span>
                     <span style={{textAlign:'right',color:'var(--gn)'}}>{x.m3.toFixed(1)}</span>
                     <span style={{textAlign:'right',color:'var(--t2)'}}>{x.m3>0&&x.val>0?money(x.val/x.m3).replace('R$ ',''):'—'}</span>
                     <span style={{textAlign:'right',color:'#f97316',fontWeight:700}}>{x.val>0?money(x.val).replace('R$ ',''):'—'}</span>
@@ -1431,7 +1433,7 @@ export default function SalesPage({ profile, can }: Props) {
                   <div key={i} className="grid px-3 py-2" style={{gridTemplateColumns:'1fr 32px 50px 48px 64px 76px',background:'var(--s1)',borderTop:'1px solid var(--bd)',fontSize:'11px'}}>
                     <span style={{fontWeight:700}}>{x.nome}</span>
                     <span style={{textAlign:'right',color:'var(--t2)'}}>{x.qtd}</span>
-                    <span style={{textAlign:'right',color:'var(--cy)'}}>{x.tons.toFixed(1)}</span>
+                    <span style={{textAlign:'right',color:'var(--cy)'}}>{x.tons.toFixed(3)}</span>
                     <span style={{textAlign:'right',color:'var(--gn)'}}>{x.m3.toFixed(1)}</span>
                     <span style={{textAlign:'right',color:'var(--t2)'}}>{x.m3>0&&x.val>0?money(x.val/x.m3).replace('R$ ',''):'—'}</span>
                     <span style={{textAlign:'right',color:'#f97316',fontWeight:700}}>{x.val>0?money(x.val).replace('R$ ',''):'—'}</span>
@@ -1804,7 +1806,7 @@ export default function SalesPage({ profile, can }: Props) {
           return (
             <div style={{fontSize:'10px',color:'var(--t3)',marginBottom:'8px'}}>
               Frete total: R$ {(num(editing.frete_ton)*tonTotal).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}
-              {tonCompl>0 && <span style={{color:'#a855f7'}}> · inclui {tonCompl.toFixed(2)}t da complementar ({tonTotal.toFixed(2)}t total)</span>}
+              {tonCompl>0 && <span style={{color:'#a855f7'}}> · inclui {tonCompl.toFixed(3)}t da complementar ({tonTotal.toFixed(3)}t total)</span>}
             </div>
           )
         })()}
