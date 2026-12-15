@@ -59,7 +59,8 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const ehOperador = role==='op_checklist' || role==='operator' || role==='producao'
   const isGestor = !ehOperador && (role==='superadmin' || role==='admin' || role==='gerente' || role==='supervisor')
 
-  useEffect(() => { load() }, [])
+  // Só carrega depois que o perfil (role + id) estiver disponível
+  useEffect(() => { if (profile?.id || isGestor) load() }, [profile?.id, isGestor])
 
   // Monitora conexão e sincroniza a fila offline quando a rede volta
   useEffect(() => {
@@ -170,12 +171,15 @@ export default function ChecklistFillPage({ profile, can }: Props) {
     if (isGestor) {
       const { data } = await supabase.from('machines').select('*').order('name')
       maqs = data || []
+    } else if (!profile?.id) {
+      // Sem id do operador = não mostra NADA (evita trazer todas por filtro vazio)
+      maqs = []
     } else {
       // 1) ids liberados para este operador
       const { data: lib } = await supabase
         .from('operador_maquinas')
         .select('machine_id, machines(*)')
-        .eq('operador_id', profile?.id)
+        .eq('operador_id', profile.id)
       // 2) tenta pelo join; se o join vier vazio (RLS de machines), busca as máquinas direto por id
       maqs = (lib || []).map((r:any)=>r.machines).filter(Boolean)
       const idsLib = (lib || []).map((r:any)=>r.machine_id).filter(Boolean)
