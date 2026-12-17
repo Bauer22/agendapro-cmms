@@ -51,6 +51,9 @@ export default function ChecklistDashPage({ profile, can }: Props) {
   const [preench, setPreench] = useState<Preench[]>([])
   const [ocorr, setOcorr]     = useState<Ocorr[]>([])
   const [resumoMaq, setResumoMaq] = useState<any[]>([])
+  const [modalRepos, setModalRepos] = useState(false)
+  const [repos, setRepos] = useState<any>({ tipo:'oleo', quantidade:1 })  // form de reposição/troca
+  const [savingRepos, setSavingRepos] = useState(false)
   const [loading, setLoading] = useState(true)
   // avaliação do supervisor
   const [modalAval, setModalAval] = useState<Preench|null>(null)
@@ -203,9 +206,14 @@ export default function ChecklistDashPage({ profile, can }: Props) {
         .select('machine_name,title,type,status,open_date')
         .gte('open_date', de).lte('open_date', ate)
 
+      // reposições/trocas lançadas manualmente no painel (óleo em litros, mangueira, filtro)
+      const { data: reposDet } = await supabase.from('checklist_reposicoes')
+        .select('machine_nome,tipo,litros,quantidade,data')
+        .gte('data', de).lte('data', ate)
+
       // monta o resumo
       const R: Record<string, any> = {}
-      const get = (nome:string) => (R[nome] = R[nome] || { nome, checklists:0, nc:0, ocorr:0, litrosOleo:0, reposicoes:0, manut:0, trocaOleoFiltro:0 })
+      const get = (nome:string) => (R[nome] = R[nome] || { nome, checklists:0, nc:0, ocorr:0, litrosOleo:0, reposicoes:0, manut:0, trocaOleoFiltro:0, mangueira:0 })
 
       // checklists + NC por máquina
       lista.forEach(p=>{ const r=get(p.machine_nome||'—'); r.checklists++; r.nc += (p.n_nao||0) })
@@ -224,10 +232,44 @@ export default function ChecklistDashPage({ profile, can }: Props) {
         const t = `${w.title||''}`.toLowerCase()
         if (t.includes('óleo')||t.includes('oleo')||t.includes('filtro')) r.trocaOleoFiltro++
       })
+      // reposições/trocas manuais lançadas no painel
+      ;(reposDet||[]).forEach((rp:any)=>{
+        const r = get(rp.machine_nome||'—')
+        const qt = Number(rp.quantidade)||1
+        if (rp.tipo==='oleo')      { const l=Number(rp.litros)||0; if(l>0){ r.litrosOleo+=l; r.reposicoes++ } }
+        else if (rp.tipo==='mangueira') { r.mangueira += qt }
+        else if (rp.tipo==='filtro')    { r.trocaOleoFiltro += qt }
+        // óleo que também troca filtro já conta em óleo; 'outro' não entra em coluna específica
+      })
 
       const arr = Object.values(R).sort((a:any,b:any)=> (b.nc+b.ocorr+b.manut) - (a.nc+a.ocorr+a.manut))
       setResumoMaq(arr)
     } catch (e:any) { console.warn('carregarResumoMaquina:', e?.message) }
+  }
+
+  // registra reposição/troca (óleo em litros, mangueira, filtro) para a máquina
+  async function salvarReposicao() {
+    if (!repos.machine_id) { toast.error('Selecione a máquina'); return }
+    if (repos.tipo==='oleo' && !(Number(repos.litros)>0)) { toast.error('Informe os litros'); return }
+    setSavingRepos(true)
+    const maq = maqList.find((m:any)=>m.id===repos.machine_id)
+    const { error } = await supabase.from('checklist_reposicoes').insert({
+      company_id: profile?.company_id || null,
+      machine_id: repos.machine_id,
+      machine_nome: maq?.name || '—',
+      tipo: repos.tipo,
+      litros: repos.tipo==='oleo' ? Number(repos.litros)||0 : null,
+      quantidade: (repos.tipo==='mangueira'||repos.tipo==='filtro') ? (Number(repos.quantidade)||1) : 1,
+      observacao: repos.observacao || null,
+      data: repos.data || new Date().toISOString().slice(0,10),
+      registrado_por: profile?.id || null,
+      registrado_nome: profile?.display_name || profile?.email || null,
+    })
+    setSavingRepos(false)
+    if (error) { toast.error('Erro: '+error.message); return }
+    toast.success('Reposição registrada')
+    setModalRepos(false); setRepos({ tipo:'oleo', quantidade:1 })
+    load()  // recarrega o resumo por máquina
   }
 
   async function resolver(id: string, atual: boolean) {
@@ -317,13 +359,16 @@ export default function ChecklistDashPage({ profile, can }: Props) {
       {/* ── RESUMO POR MÁQUINA (controle de problemas e manutenção) ── */}
       {resumoMaq.length>0 && (
         <div style={{marginBottom:'22px'}}>
-          <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)',marginBottom:'4px'}}>🔧 Resumo por máquina — no período</div>
-          <div style={{fontSize:'11px',color:'var(--t3)',marginBottom:'10px'}}>Controle de não conformidades, ocorrências, reposição de óleo e manutenções (troca de óleo/filtro) por máquina.</div>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap',marginBottom:'4px'}}>
+            <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)'}}>🔧 Resumo por máquina — no período</div>
+            <Btn size="sm" variant="primary" onClick={()=>{ setRepos({ tipo:'oleo', quantidade:1, data:new Date().toISOString().slice(0,10) }); setModalRepos(true) }}>➕ Registrar reposição/troca</Btn>
+          </div>
+          <div style={{fontSize:'11px',color:'var(--t3)',marginBottom:'10px'}}>Não conformidades, ocorrências, litros de óleo repostos, trocas de mangueira e de óleo/filtro por máquina.</div>
           <div style={{overflowX:'auto'}}>
             <table style={{width:'100%',borderCollapse:'collapse',minWidth:'640px',fontSize:'12px'}}>
               <thead>
                 <tr style={{background:'var(--s1)'}}>
-                  {['Máquina','Checklists','Não conf.','Ocorrências','Repos. óleo','Litros óleo','Manutenções','Óleo/Filtro'].map((h,i)=>(
+                  {['Máquina','Checklists','Não conf.','Ocorrências','Repos. óleo','Litros óleo','Mangueiras','Manutenções','Óleo/Filtro'].map((h,i)=>(
                     <th key={i} style={{textAlign:i===0?'left':'center',padding:'8px 10px',fontSize:'10px',textTransform:'uppercase',letterSpacing:'.5px',color:'var(--t3)',borderBottom:'2px solid var(--bd)',whiteSpace:'nowrap'}}>{h}</th>
                   ))}
                 </tr>
@@ -339,6 +384,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
                       <td style={{textAlign:'center',fontWeight:800,color:m.ocorr>0?'#f59e0b':'var(--t3)'}}>{m.ocorr||'—'}</td>
                       <td style={{textAlign:'center',color:'var(--t2)'}}>{m.reposicoes||'—'}</td>
                       <td style={{textAlign:'center',fontWeight:700,color:m.litrosOleo>0?'#3b82f6':'var(--t3)'}}>{m.litrosOleo>0?`${m.litrosOleo.toFixed(1)} L`:'—'}</td>
+                      <td style={{textAlign:'center',fontWeight:700,color:m.mangueira>0?'#e8822c':'var(--t3)'}}>{m.mangueira||'—'}</td>
                       <td style={{textAlign:'center',fontWeight:700,color:m.manut>0?'#a78bfa':'var(--t3)'}}>{m.manut||'—'}</td>
                       <td style={{textAlign:'center',fontWeight:700,color:m.trocaOleoFiltro>0?'#22c55e':'var(--t3)'}}>{m.trocaOleoFiltro||'—'}</td>
                     </tr>
@@ -634,6 +680,54 @@ export default function ChecklistDashPage({ profile, can }: Props) {
             </div>
           )
         })()}
+      </Modal>
+
+      {/* ── Modal: registrar reposição / troca (óleo, mangueira, filtro) ── */}
+      <Modal open={modalRepos} onClose={()=>setModalRepos(false)} title="🔧 Registrar reposição / troca">
+        <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
+          <div>
+            <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Máquina</label>
+            <select value={repos.machine_id||''} onChange={e=>setRepos((r:any)=>({...r,machine_id:e.target.value}))}
+              style={{width:'100%',padding:'10px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)',color:'var(--t1)',fontSize:'13px'}}>
+              <option value="">Selecione…</option>
+              {maqList.map((m:any)=><option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Tipo</label>
+            <div style={{display:'flex',gap:'6px',flexWrap:'wrap'}}>
+              {([['oleo','🛢️ Óleo'],['mangueira','🧵 Mangueira'],['filtro','🧰 Filtro'],['outro','🔩 Outro']] as const).map(([v,l])=>(
+                <button key={v} onClick={()=>setRepos((r:any)=>({...r,tipo:v}))}
+                  style={{flex:'1 0 auto',padding:'8px 10px',borderRadius:'10px',fontSize:'12px',fontWeight:700,cursor:'pointer',
+                    background:repos.tipo===v?'var(--ac)':'transparent',color:repos.tipo===v?'#fff':'var(--t2)',border:`1px solid ${repos.tipo===v?'var(--ac)':'var(--bd)'}`}}>{l}</button>
+              ))}
+            </div>
+          </div>
+          {repos.tipo==='oleo' ? (
+            <div>
+              <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Litros repostos</label>
+              <input type="number" inputMode="decimal" step="0.1" value={repos.litros||''} onChange={e=>setRepos((r:any)=>({...r,litros:e.target.value}))}
+                placeholder="Ex.: 12,5" style={{width:'100%',padding:'10px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)',color:'var(--t1)',fontSize:'13px'}}/>
+            </div>
+          ) : (repos.tipo==='mangueira'||repos.tipo==='filtro') ? (
+            <div>
+              <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Quantidade (peças)</label>
+              <input type="number" inputMode="numeric" step="1" min="1" value={repos.quantidade||1} onChange={e=>setRepos((r:any)=>({...r,quantidade:e.target.value}))}
+                style={{width:'100%',padding:'10px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)',color:'var(--t1)',fontSize:'13px'}}/>
+            </div>
+          ) : null}
+          <div>
+            <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Data</label>
+            <input type="date" value={repos.data||''} onChange={e=>setRepos((r:any)=>({...r,data:e.target.value}))}
+              style={{width:'100%',padding:'10px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)',color:'var(--t1)',fontSize:'13px'}}/>
+          </div>
+          <div>
+            <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Observação (opcional)</label>
+            <input value={repos.observacao||''} onChange={e=>setRepos((r:any)=>({...r,observacao:e.target.value}))}
+              placeholder="Ex.: mangueira hidráulica do braço" style={{width:'100%',padding:'10px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)',color:'var(--t1)',fontSize:'13px'}}/>
+          </div>
+          <Btn variant="primary" onClick={salvarReposicao} disabled={savingRepos}>{savingRepos?'Salvando…':'Registrar'}</Btn>
+        </div>
       </Modal>
     </div>
   )
