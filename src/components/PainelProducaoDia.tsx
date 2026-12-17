@@ -218,6 +218,30 @@ export default function PainelProducaoDia() {
 
       {/* Gráfico produção semanal */}
       <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 30 dias (toque num dia p/ ver os tipos)</div>
+
+      {/* Resumo da SEMANA (últimos 7 dias) — centralizado */}
+      {(() => {
+        const ult7 = semana.slice(-7)
+        const totalSemana = ult7.reduce((s:number,d:any)=>s+(Number(d.total_m3)||0),0)
+        const comRenda = ult7.filter((d:any)=>d.renda!=null)
+        const rendaMediaSemana = comRenda.length ? comRenda.reduce((s:number,d:any)=>s+d.renda,0)/comRenda.length : null
+        if (totalSemana<=0) return null
+        return (
+          <div style={{display:'flex',justifyContent:'center',gap:'10px',flexWrap:'wrap',marginBottom:'10px'}}>
+            <div style={{textAlign:'center',padding:'8px 16px',borderRadius:'12px',background:'rgba(34,197,94,.08)',border:'1px solid #22c55e'}}>
+              <div style={{fontSize:'9px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Produção da semana</div>
+              <div style={{fontSize:'18px',fontWeight:800,color:'#22c55e',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{m3fmt(totalSemana)} m³</div>
+            </div>
+            {rendaMediaSemana!=null && (
+              <div style={{textAlign:'center',padding:'8px 16px',borderRadius:'12px',background:'rgba(167,139,250,.1)',border:'1px solid #a78bfa'}}>
+                <div style={{fontSize:'9px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Renda média da semana</div>
+                <div style={{fontSize:'18px',fontWeight:800,color:'#a78bfa',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{rendaMediaSemana.toFixed(2)}</div>
+              </div>
+            )}
+          </div>
+        )
+      })()}
+
       <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" onBarClick={(dia)=>setDiaSel(dia)} selDia={diaSel}
         renderDetalhe={(dia:string)=>{
           const ORD: Record<string,number> = { capa:0, capinha:1, retalho:2, aproveitamento:3 }
