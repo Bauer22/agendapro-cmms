@@ -23,6 +23,8 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   const [chkDia, setChkDia] = useState<any[]>([])
   const [saidasLamina, setSaidasLamina] = useState<any[]>([])
   const [periodoCC, setPeriodoCC] = useState<'mes'|'3meses'|'ano'>('mes')  // centro de custo
+  const [periodoCM, setPeriodoCM] = useState<'mes'|'3m'|'6m'|'ano'>('mes')  // custo/m³ (despesas totais)
+  const [custoM3Data, setCustoM3Data] = useState<{custoTotal:number;m3:number;custoM3:number}|null>(null)
   const [ccData, setCcData] = useState<Record<string,any[]>>({})
   const [ccLoading, setCcLoading] = useState(false)
   const [verChk, setVerChk] = useState<any>(null)   // modal resumo de checklist
@@ -42,6 +44,25 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   useEffect(() => { if (verProducao) loadEstoqueMadeira() }, [verProducao])
 
   // Estoque de madeira (toneladas) + dias de cobertura — fonte oficial (estoque_madeira_mensal)
+  useEffect(() => { loadCustoM3(periodoCM) }, [periodoCM])
+
+  // Custo por m³ (despesas totais ÷ produzido) — MESMA fonte do Gerencial (v_custo_m3_mensal)
+  async function loadCustoM3(pp:'mes'|'3m'|'6m'|'ano') {
+    try {
+      const ag = new Date()
+      const nMeses = pp==='mes'?1 : pp==='3m'?3 : pp==='6m'?6 : (ag.getMonth()+1)
+      const meses = Array.from({length:nMeses}, (_,d)=> new Date(ag.getFullYear(), ag.getMonth()-d, 1).toISOString().slice(0,7))
+      const { data } = await supabase.from('v_custo_m3_mensal').select('*').in('mes', meses)
+      const f = data || []
+      const S = (c:string)=> f.reduce((s:number,x:any)=>s+(parseFloat(x[c])||0),0)
+      const m3 = S('m3_produzido')
+      const custoTotal = S('custo_materia_prima')+S('custo_mao_obra')+S('custo_manutencao')+S('custo_energia')
+        +S('custo_caldeira')+S('custo_combustivel')+S('custo_administrativo')+S('custo_maquinas')
+        +S('custo_diversas')+S('custo_fixos_adm')+S('custo_melhorias')
+      setCustoM3Data({ custoTotal, m3, custoM3: m3>0 ? custoTotal/m3 : 0 })
+    } catch (e:any) { console.warn('loadCustoM3:', e?.message); setCustoM3Data(null) }
+  }
+
   async function loadEstoqueMadeira() {
     try {
       const { data: em } = await supabase
@@ -462,6 +483,41 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
             </div>
             <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'9px'}}>
               Verde = melhorou vs. mês anterior · Vermelho = piorou. Renda = tanque ÷ produzido (quanto maior, melhor). Custo/m³ menor é melhor.
+            </div>
+
+            {/* Custo por m³ — despesas totais ÷ produzido (mesma fonte do Gerencial), com filtro próprio */}
+            <div style={{marginTop:'14px',paddingTop:'14px',borderTop:'1px solid var(--bd)'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap',marginBottom:'10px'}}>
+                <div style={{fontSize:'10.5px',fontWeight:800,color:'#e8822c',textTransform:'uppercase',letterSpacing:'1px'}}>💰 Custo por m³ — despesas totais</div>
+                <div style={{display:'flex',gap:'4px'}}>
+                  {([['mes','Mês'],['3m','3 meses'],['6m','6 meses'],['ano','Ano']] as const).map(([v,l])=>(
+                    <button key={v} onClick={()=>setPeriodoCM(v)}
+                      style={{padding:'5px 10px',borderRadius:'8px',fontSize:'11px',fontWeight:700,cursor:'pointer',
+                        background:periodoCM===v?'#e8822c':'transparent',color:periodoCM===v?'#fff':'var(--t3)',border:`1px solid ${periodoCM===v?'#e8822c':'var(--bd)'}`}}>{l}</button>
+                  ))}
+                </div>
+              </div>
+              {custoM3Data && custoM3Data.m3>0 ? (
+                <div style={{display:'flex',gap:'10px',flexWrap:'wrap'}}>
+                  <div style={{flex:'1 1 150px',padding:'12px 14px',borderRadius:'12px',background:'rgba(232,130,44,.08)',border:'1px solid #e8822c'}}>
+                    <div style={{fontSize:'10px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Custo / m³</div>
+                    <div style={{fontSize:'22px',fontWeight:800,color:'#e8822c',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px',marginTop:'2px'}}>R$ {m3(custoM3Data.custoM3)}</div>
+                  </div>
+                  <div style={{flex:'1 1 120px',padding:'12px 14px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
+                    <div style={{fontSize:'10px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Despesas totais</div>
+                    <div style={{fontSize:'16px',fontWeight:800,color:'var(--t1)',marginTop:'4px'}}>R$ {m3(custoM3Data.custoTotal)}</div>
+                  </div>
+                  <div style={{flex:'1 1 100px',padding:'12px 14px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
+                    <div style={{fontSize:'10px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Produzido</div>
+                    <div style={{fontSize:'16px',fontWeight:800,color:'var(--t1)',marginTop:'4px'}}>{m3(custoM3Data.m3)} m³</div>
+                  </div>
+                </div>
+              ) : (
+                <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem dados de custo no período.</div>
+              )}
+              <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'8px'}}>
+                Despesas totais (contas a pagar + madeira + combustível, etc.) ÷ m³ produzido. Mesma base do Gerencial.
+              </div>
             </div>
           </div>
         )
