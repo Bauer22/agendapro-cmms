@@ -30,6 +30,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   const [ccLoading, setCcLoading] = useState(false)
   const [verChk, setVerChk] = useState<any>(null)   // modal resumo de checklist
   const [verLam, setVerLam] = useState<any>(null)   // modal resumo de saída de lâmina
+  const [verCard, setVerCard] = useState<{titulo:string; cor:string; linhas:{lbl:string;val:string}[]; ir?:{txt:string;pg:string}}|null>(null)  // modal resumo genérico (alerta/OS/tarefa/manut)
   const [detLoading, setDetLoading] = useState(false)
   const [madStock, setMadStock] = useState<{tons:number;dias:number|null}|null>(null)  // estoque de madeira (t) + dias de cobertura
   const [period, setPeriod] = useState<'mes'|'30d'|'ano'|'custom'>('mes')
@@ -215,7 +216,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
           supabase.from('work_orders').select('*'),
           supabase.from('machines').select('*'),
           supabase.from('maintenance').select('*').order('date',{ascending:false}).limit(5),
-          supabase.from('tasks').select('*').eq('date', today),
+          supabase.from('tasks').select('*').eq('date', today).eq('owner_id', profile?.id || '00000000-0000-0000-0000-000000000000'),
           supabase.from('parts').select('stock,min_stock,name,unit,code'),
           supabase.from('downtime_records').select('*').eq('status','open'),
         ])
@@ -255,7 +256,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         supabase.from('work_orders').select('*'),
         supabase.from('machines').select('*'),
         supabase.from('maintenance').select('*').order('date',{ascending:false}).limit(5),
-        supabase.from('tasks').select('*').eq('date', today),
+        supabase.from('tasks').select('*').eq('date', today).eq('owner_id', profile?.id || '00000000-0000-0000-0000-000000000000'),
         supabase.from('parts').select('stock,min_stock,name,unit,code'),
         supabase.from('downtime_records').select('*').eq('status','open'),
         supabase.from('oee_records').select('planned_time,operating_time,total_pieces,defect_pieces,ideal_cycle_time').gte('record_date', monthStart).lte('record_date', rangeEnd),
@@ -856,7 +857,10 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               {data.alerts?.length ? (
                 <Row>
                   {data.alerts.map((a:any,i:number)=>(
-                    <Card key={i} cor={a.level==='rd'?'#ef4444':'#f59e0b'}>
+                    <Card key={i} cor={a.level==='rd'?'#ef4444':'#f59e0b'}
+                      onClick={()=>setVerCard({titulo:`${a.icon||'🚨'} ${a.title}`, cor:a.level==='rd'?'#ef4444':'#f59e0b',
+                        linhas:[{lbl:'Detalhe',val:a.sub||'—'}, {lbl:'Nível',val:a.level==='rd'?'Urgente':'Atenção'}],
+                        ir:a.aba?{txt:'Abrir',pg:a.aba}:{txt:'Ver Máquinas',pg:'machines'}})}>
                       <div style={{fontSize:'18px',marginBottom:'2px'}}>{a.icon}</div>
                       <div style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',lineHeight:1.25}}>{a.title}</div>
                       <div style={{fontSize:'10.5px',color:'var(--t3)',marginTop:'3px'}}>{a.sub}</div>
@@ -874,7 +878,16 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
                     const st=STATUS_INFO[o.status]||STATUS_INFO.open
                     const late=o.due_date&&o.due_date<today&&o.status!=='done'
                     return (
-                      <Card key={o.id} cor={late?'#ef4444':'#38bdf8'} onClick={()=>onNavigate('os')}>
+                      <Card key={o.id} cor={late?'#ef4444':'#38bdf8'}
+                        onClick={()=>setVerCard({titulo:`${late?'🔴 ':'📋 '}${o.number} — ${o.title||''}`, cor:late?'#ef4444':'#38bdf8',
+                          linhas:[
+                            {lbl:'Status',val:st.label},
+                            {lbl:'Máquina',val:o.machine_name||'—'},
+                            {lbl:'Prioridade',val:o.priority||'—'},
+                            {lbl:'Abertura',val:o.open_date?fmtD(o.open_date):'—'},
+                            {lbl:'Vencimento',val:o.due_date?fmtD(o.due_date)+(late?' (atrasada)':''):'—'},
+                            ...(o.description?[{lbl:'Descrição',val:o.description}]:[]),
+                          ], ir:{txt:'Abrir em OS',pg:'os'}})}>
                         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'6px'}}>
                           <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)'}}>{late?'🔴 ':''}{o.number}</div>
                           <span style={{fontSize:'8.5px',fontWeight:700,color:st.color,border:`1px solid ${st.color}`,borderRadius:'5px',padding:'1px 5px',whiteSpace:'nowrap'}}>{st.label}</span>
@@ -894,7 +907,15 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               {data.todayTasks?.length ? (
                 <Row>
                   {data.todayTasks.map((t:any)=>(
-                    <Card key={t.id} cor={t.done?'#22c55e':'#8a94a3'}>
+                    <Card key={t.id} cor={t.done?'#22c55e':'#8a94a3'}
+                      onClick={()=>setVerCard({titulo:`${t.done?'✓ ':'✅ '}${t.title}`, cor:t.done?'#22c55e':'#8a94a3',
+                        linhas:[
+                          {lbl:'Situação',val:t.done?'Concluída':'Pendente'},
+                          {lbl:'Prioridade',val:t.priority==='high'?'Alta':t.priority==='low'?'Baixa':'Média'},
+                          {lbl:'Responsável',val:t.owner_name||'—'},
+                          ...(t.time?[{lbl:'Horário',val:t.time}]:[]),
+                          ...(t.notes?[{lbl:'Observação',val:t.notes}]:[]),
+                        ], ir:{txt:'Abrir em Tarefas',pg:'tasks'}})}>
                       <div style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',textDecoration:t.done?'line-through':'',opacity:t.done?.6:1,lineHeight:1.25}}>{t.done?'✓ ':''}{t.title}</div>
                       {t.owner_name&&<div style={{fontSize:'10px',color:'var(--t3)',marginTop:'4px'}}>👤 {t.owner_name}</div>}
                     </Card>
@@ -922,7 +943,14 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               {data.recentMaint?.length ? (
                 <Row>
                   {data.recentMaint.map((m:any)=>(
-                    <Card key={m.id} cor="#a78bfa">
+                    <Card key={m.id} cor="#a78bfa"
+                      onClick={()=>setVerCard({titulo:`🔧 ${m.machine_name||'Máquina'}`, cor:'#a78bfa',
+                        linhas:[
+                          {lbl:'Tipo',val:m.type||'—'},
+                          {lbl:'Responsável',val:m.resp||'—'},
+                          {lbl:'Data',val:m.date?fmtD(m.date):'—'},
+                          ...(m.title?[{lbl:'Descrição',val:m.title}]:[]),
+                        ], ir:{txt:'Ver Manutenções',pg:'pm'}})}>
                       <div style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',lineHeight:1.25}}>{m.machine_name||'Máquina'}</div>
                       <div style={{fontSize:'11px',color:'var(--t1)',marginTop:'2px'}}>{m.type}</div>
                       <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'4px'}}>👤 {m.resp} · 📅 {fmtD(m.date)}</div>
@@ -1019,6 +1047,32 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
                 </div>
               )
             })()}
+          </div>
+        </div>
+      )}
+
+      {/* ═══ MODAL genérico: resumo de Alerta / OS / Tarefa / Manutenção ═══ */}
+      {verCard && (
+        <div onClick={()=>setVerCard(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,.5)',zIndex:200,display:'flex',alignItems:'flex-end',justifyContent:'center'}}>
+          <div onClick={e=>e.stopPropagation()} style={{background:'var(--bg)',width:'100%',maxWidth:'520px',maxHeight:'85vh',overflowY:'auto',borderRadius:'18px 18px 0 0',padding:'16px',border:'1px solid var(--bd)'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px',marginBottom:'12px'}}>
+              <div style={{fontSize:'15px',fontWeight:800,color:'var(--t1)',lineHeight:1.3}}>{verCard.titulo}</div>
+              <button onClick={()=>setVerCard(null)} style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',padding:'5px 10px',cursor:'pointer',color:'var(--t2)',flexShrink:0}}>✕</button>
+            </div>
+            <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+              {verCard.linhas.map((l,i)=>(
+                <div key={i} style={{display:'flex',justifyContent:'space-between',gap:'12px',padding:'8px 10px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)'}}>
+                  <span style={{fontSize:'11px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.3px',flexShrink:0}}>{l.lbl}</span>
+                  <span style={{fontSize:'13px',color:'var(--t1)',fontWeight:600,textAlign:'right'}}>{l.val}</span>
+                </div>
+              ))}
+            </div>
+            {verCard.ir && (
+              <button onClick={()=>{ const pg=verCard.ir!.pg; setVerCard(null); onNavigate(pg) }}
+                style={{marginTop:'14px',width:'100%',padding:'11px',borderRadius:'10px',border:`1px solid ${verCard.cor}`,background:'transparent',color:verCard.cor,fontWeight:800,cursor:'pointer'}}>
+                {verCard.ir.txt} →
+              </button>
+            )}
           </div>
         </div>
       )}
