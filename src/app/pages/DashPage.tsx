@@ -174,7 +174,8 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
     if (!roms || !roms.length) { setSaidasLamina([]); return }
     // itens de todos os romaneios do mês
     const ids = roms.map((r:any)=>r.id)
-    const { data: itens } = await supabase.from('romaneios_lamina_itens').select('*').in('romaneio_id', ids)
+    // .limit alto: sem ele o Supabase corta em 1000 linhas e romaneios ficam "sem itens"
+    const { data: itens } = await supabase.from('romaneios_lamina_itens').select('*').in('romaneio_id', ids).limit(50000)
     // agrega por romaneio e categoria
     const porRom: Record<string, any> = {}
     ;(itens||[]).forEach((it:any)=>{
