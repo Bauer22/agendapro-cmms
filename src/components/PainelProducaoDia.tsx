@@ -56,7 +56,7 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
     {
       const porDia: Record<string, Record<string, number>> = {}
       ;(ps.data||[]).forEach((p:any)=>{
-        const d = p.dia
+        const d = String(p.dia).slice(0,10)
         const tipo = p.categoria || 'capa'
         const temEsp = (tipo==='capa'||tipo==='capinha')
         const espMm = temEsp && p.espessura ? String(+(Number(p.espessura)*1000).toFixed(1)) : ''
@@ -83,7 +83,7 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
     // renda por dia (soma do tanque ÷ soma do produzido no dia)
     const rendaByDia:Record<string,{tank:number;prod:number}> = {}
     ;(pr.data||[]).forEach((r:any)=>{
-      const k=r.prod_date
+      const k=String(r.prod_date).slice(0,10)
       if(!rendaByDia[k]) rendaByDia[k]={tank:0,prod:0}
       rendaByDia[k].tank += (+r.tank_m3||0)
       rendaByDia[k].prod += (+r.produced_m3||0)
@@ -92,7 +92,7 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
     // agrega por dia
     const byDia:Record<string,{total:number;times:number[]}> = {}
     ;(ps.data||[]).forEach((p:any)=>{
-      const k=p.dia
+      const k=String(p.dia).slice(0,10)
       if(!byDia[k]) byDia[k]={total:0,times:[]}
       byDia[k].total += volDesc(p)
       if(p.created_at) byDia[k].times.push(new Date(p.created_at).getTime())
