@@ -137,6 +137,7 @@ export default function SalesPage({ profile, can }: Props) {
       driver_id: (newAut.driver_id && newAut.driver_id !== '__OUTRO__') ? newAut.driver_id : null,
       plate: newAut.plate || null,
       operator_name: newAut.operator_name || null,
+      invoice: newAut.invoice || null,
       transportadora_id: (newAut.transportadora_id && newAut.transportadora_id!=='__OUTRO__') ? newAut.transportadora_id : null,
       transportadora_nome: newAut.transportadora_nome || (transportadoras.find((t:any)=>t.id===newAut.transportadora_id)?.name) || null,
       frete_ton: newAut.frete_ton ? parseFloat(String(newAut.frete_ton).replace(',','.')) : null,
@@ -165,6 +166,7 @@ export default function SalesPage({ profile, can }: Props) {
         product_name: newAut.product_name,
         weight_tons:  ehTon ? (qtd || null) : null,
         volume_m3:    ehTon ? null : (qtd || null),
+        invoice:      newAut.invoice || null,
         plate:        (newAut.plate || '').toUpperCase() || null,
         driver:       newAut.driver_name || null,
         status:       'active',
@@ -233,6 +235,7 @@ export default function SalesPage({ profile, can }: Props) {
     <tr><td class="lbl">HORA PREVISTA</td><td>${a.auth_time || '—'}</td></tr>
     <tr><td class="lbl">CLIENTE</td><td>${esc(a.client_name || '—')}</td></tr>
     <tr><td class="lbl">PRODUTO A SER CARREGADO</td><td>${esc(a.product_name || '—')}</td></tr>
+    ${a.invoice ? `<tr><td class="lbl">NOTA FISCAL</td><td>${esc(a.invoice)}</td></tr>` : ''}
     <tr><td class="lbl">QUANTIDADE</td><td>${fmtQtd}</td></tr>
     <tr><td class="lbl">MOTORISTA</td><td>${esc(a.driver_name || '—')}</td></tr>
     <tr><td class="lbl">PLACA</td><td>${esc(a.plate || '—')}</td></tr>
@@ -1327,6 +1330,7 @@ export default function SalesPage({ profile, can }: Props) {
 
             <Input label="Placa" value={newAut.plate} onChange={(v:string)=>setNewAut((e:any)=>({...e,plate:v.toUpperCase()}))} placeholder="AAA0A00" />
             <Input label="Operador" value={newAut.operator_name} onChange={(v:string)=>setNewAut((e:any)=>({...e,operator_name:v}))} placeholder="Nome do operador que vai carregar" />
+            <Input label="Nota Fiscal (NF)" value={newAut.invoice} onChange={(v:string)=>setNewAut((e:any)=>({...e,invoice:v}))} placeholder="Nº da NF (opcional)" />
 
             {/* ── Transportador + Frete (lança junto na venda gerada) ── */}
             <div style={{borderTop:'1px dashed var(--bd)',margin:'6px 0 8px',paddingTop:'8px'}}>
