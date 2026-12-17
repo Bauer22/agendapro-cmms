@@ -22,6 +22,12 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   const [data, setData]     = useState<any>({})
   const [chkDia, setChkDia] = useState<any[]>([])
   const [saidasLamina, setSaidasLamina] = useState<any[]>([])
+  const [periodoCC, setPeriodoCC] = useState<'mes'|'3meses'|'ano'>('mes')  // centro de custo
+  const [ccData, setCcData] = useState<Record<string,any[]>>({})
+  const [ccLoading, setCcLoading] = useState(false)
+  const [verChk, setVerChk] = useState<any>(null)   // modal resumo de checklist
+  const [verLam, setVerLam] = useState<any>(null)   // modal resumo de saída de lâmina
+  const [detLoading, setDetLoading] = useState(false)
   const [period, setPeriod] = useState<'mes'|'30d'|'ano'|'custom'>('mes')
   const [pFrom, setPFrom]   = useState('')
   const [pTo, setPTo]       = useState('')
@@ -31,6 +37,59 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   useEffect(() => { load() }, [period, pFrom, pTo])
   useEffect(() => { loadChkDia() }, [])
   useEffect(() => { loadSaidasLamina() }, [])
+  useEffect(() => { if (verFinanceiro) loadCentroCusto(periodoCC) }, [periodoCC, verFinanceiro])
+
+  // Despesas por centro de custo, por período (mês atual / últimos 3 meses / ano)
+  async function loadCentroCusto(pp: 'mes'|'3meses'|'ano') {
+    if (ccData[pp]) return   // já carregado (cache simples)
+    setCcLoading(true)
+    const agora = new Date()
+    let ini: string
+    const fim = agora.toISOString().slice(0,10)
+    if (pp==='mes')      ini = new Date(agora.getFullYear(), agora.getMonth(), 1).toISOString().slice(0,10)
+    else if (pp==='3meses') ini = new Date(agora.getFullYear(), agora.getMonth()-2, 1).toISOString().slice(0,10)
+    else                 ini = new Date(agora.getFullYear(), 0, 1).toISOString().slice(0,10)
+    try {
+      const [{ data: bills }, { data: ccs }] = await Promise.all([
+        supabase.from('accounts_payable').select('valor,centro_custo_id,due_date').gte('due_date', ini).lte('due_date', fim),
+        supabase.from('cost_centers').select('id,codigo,descricao'),
+      ])
+      const map: Record<string,{nome:string;valor:number}> = {}
+      ;(bills||[]).forEach((b:any)=>{
+        const cc = (ccs||[]).find((x:any)=>x.id===b.centro_custo_id)
+        const k = cc ? `${cc.codigo} - ${cc.descricao}` : 'Sem centro'
+        if (!map[k]) map[k] = {nome:k, valor:0}
+        map[k].valor += parseFloat(b.valor)||0
+      })
+      const rows = Object.values(map).sort((a,b)=>b.valor-a.valor)  // TODAS (sem slice)
+      setCcData(prev => ({ ...prev, [pp]: rows }))
+    } catch (e:any) { console.warn('loadCentroCusto:', e?.message) }
+    setCcLoading(false)
+  }
+
+  // Abre o resumo de UM checklist (respostas + ocorrências)
+  async function abrirChecklist(c: any) {
+    setVerChk({ ...c, _loading:true }); setDetLoading(true)
+    try {
+      const [{ data: resp }, { data: oc }] = await Promise.all([
+        supabase.from('checklist_respostas').select('item_descricao,status,procedimento,nivel,litros,reposto').eq('preenchimento_id', c.id),
+        supabase.from('checklist_ocorrencias').select('descricao,gravidade,avisado_quem').eq('preenchimento_id', c.id),
+      ])
+      setVerChk({ ...c, respostas: resp||[], ocorrencias: oc||[], _loading:false })
+    } catch { setVerChk({ ...c, respostas:[], ocorrencias:[], _loading:false }) }
+    setDetLoading(false)
+  }
+
+  // Abre o resumo de UMA saída de lâmina (itens agrupados por tipo)
+  async function abrirLamina(r: any) {
+    setVerLam({ ...r, _loading:true }); setDetLoading(true)
+    try {
+      const { data: itens } = await supabase.from('romaneios_lamina_itens')
+        .select('tipo,espessura_mm,metragem,n_folhas').eq('romaneio_id', r.id)
+      setVerLam({ ...r, itens: itens||[], _loading:false })
+    } catch { setVerLam({ ...r, itens:[], _loading:false }) }
+    setDetLoading(false)
+  }
 
   const n3 = (v:number)=> (Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})
 
@@ -64,7 +123,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
     const ini  = new Date(Date.now() - 29*86400000).toISOString().slice(0,10)  // últimos 30 dias
     const { data: pre } = await supabase
       .from('checklist_preenchimentos')
-      .select('id,machine_nome,operador_nome,created_at,turno,aval_status,data')
+      .select('id,machine_nome,operador_nome,created_at,turno,aval_status,data,hora_maquina')
       .gte('data', ini).lte('data', hoje)
       .order('data', { ascending:false })
       .order('created_at', { ascending:false })
@@ -394,7 +453,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               const cor = (c.n_nao||0)>0 ? '#ef4444' : '#22c55e'
               const ehHoje = c.data === hojeISO
               return (
-                <div key={c.id} onClick={()=>onNavigate('chk_dash')} title="Ver no Painel Checklist"
+                <div key={c.id} onClick={()=>abrirChecklist(c)} title="Ver resumo do checklist"
                   className="rounded-2xl" style={{flex:'0 0 auto',minWidth:'190px',position:'relative',overflow:'hidden',padding:'11px 12px',cursor:'pointer',
                     background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border: ehHoje?'1px solid var(--br)':'1px solid var(--bd)',
                     boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
@@ -447,7 +506,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
                 if (rs.aproveitamento.p||rs.aproveitamento.m) linhasCat.push({lbl:'Aproveit.',cor:'#8b5cf6',txt:`${rs.aproveitamento.p} pacotes · ${n3(rs.aproveitamento.m)} m³`})
               }
               return (
-                <div key={r.id} onClick={()=>onNavigate('romlamina')} title="Abrir Romaneio de Lâmina"
+                <div key={r.id} onClick={()=>abrirLamina(r)} title="Ver resumo da saída"
                   className="rounded-2xl" style={{flex:'0 0 auto',minWidth:'230px',maxWidth:'260px',position:'relative',overflow:'hidden',padding:'11px 12px',cursor:'pointer',
                     background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border: ehHoje?'1px solid #3b82f6':'1px solid var(--bd)',
                     boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
@@ -512,56 +571,50 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
       </div>
       )}
 
-      {/* ═══ FINANCEIRO DO PERÍODO ═══ (só admin/superadmin) */}
-      {verFinanceiro && (data.salesTotal > 0 || data.totalDesp > 0 || data.woodValTotal > 0 || data.freteDevido > 0) && (
-        <PainelBox titulo="💰 Financeiro do período" cor="rgba(232,130,44,.06)">
-          {[
-            ['Faturamento (vendas)', money(data.salesTotal), 'var(--gn)'],
-            ['—','',''],
-            ['Despesas totais', money(data.totalDesp), 'var(--t1)'],
-            ['Pagas', money(data.paidDesp), 'var(--gn)'],
-            ['Pendentes', money(data.pendDesp), data.pendDesp>0?'var(--rd)':'var(--t3)'],
-            ['—','',''],
-            ['Compra de madeira', money(data.woodValTotal), 'var(--t1)'],
-            ['Combustível', money(data.fuelCost), 'var(--am)'],
-            ['Despesas de veículos', money(data.vehCost), 'var(--pp)'],
-            ['Frete devido', money(data.freteDevido), data.freteDevido>0?'var(--rd)':'var(--t3)'],
-            ['—','',''],
-            ['Resultado (fat. − despesas)', money((data.salesTotal||0)-(data.totalDesp||0)), ((data.salesTotal||0)-(data.totalDesp||0))>=0?'var(--gn)':'var(--rd)'],
-          ].map(([l,v,col],i) =>
-            l==='—' ? <div key={i} style={{height:'1px',background:'var(--bd)',margin:'6px 0'}} />
-            : (
-              <div key={i} className="flex justify-between py-1" style={{fontSize:'12px'}}>
-                <span style={{color:'var(--t3)'}}>{l}</span>
-                <span style={{fontWeight:700,color:col}}>{v}</span>
-              </div>
-            )
-          )}
-        </PainelBox>
-      )}
-
       {/* ═══ DESPESAS POR CENTRO DE CUSTO ═══ (só admin/superadmin) */}
-      {verFinanceiro && data.ccRows?.length > 0 && (
-        <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
-          <div style={{fontSize:'10px',fontWeight:700,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'8px'}}>
-            📊 DESPESAS POR CENTRO DE CUSTO
-          </div>
-          {data.ccRows.map((cc:any,i:number) => {
-            const pct = data.totalDesp > 0 ? (cc.valor/data.totalDesp*100) : 0
-            return (
-              <div key={i} style={{marginBottom:'7px'}}>
-                <div className="flex justify-between" style={{fontSize:'11px',marginBottom:'3px'}}>
-                  <span style={{color:'var(--t2)'}}>{cc.nome}</span>
-                  <span style={{fontWeight:700,color:'var(--cy)'}}>{money(cc.valor)}</span>
-                </div>
-                <div style={{height:'5px',background:'rgba(255,255,255,.05)',borderRadius:'3px',overflow:'hidden'}}>
-                  <div style={{height:'100%',width:`${Math.min(pct,100)}%`,background:'linear-gradient(90deg,#f97316,#fb923c)',borderRadius:'3px'}} />
-                </div>
+      {verFinanceiro && (() => {
+        const rows = ccData[periodoCC] || []
+        const totalCC = rows.reduce((s:number,r:any)=>s+(r.valor||0),0)
+        return (
+          <div className="rounded-xl p-3 mb-3" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:'8px',marginBottom:'10px'}}>
+              <div style={{fontSize:'10px',fontWeight:700,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px'}}>📊 Despesas por centro de custo</div>
+              <div style={{display:'flex',gap:'5px'}}>
+                {([['mes','Mês atual'],['3meses','Últimos 3 meses'],['ano','Ano']] as const).map(([v,l])=>(
+                  <button key={v} onClick={()=>setPeriodoCC(v)}
+                    style={{padding:'5px 11px',borderRadius:'16px',border:'1px solid var(--bd)',cursor:'pointer',fontSize:'11px',fontWeight:700,
+                      background: periodoCC===v?'var(--cy)':'transparent', color: periodoCC===v?'#fff':'var(--t3)'}}>{l}</button>
+                ))}
               </div>
-            )
-          })}
-        </div>
-      )}
+            </div>
+            {ccLoading ? (
+              <div style={{fontSize:'12px',color:'var(--t3)',padding:'6px 0'}}>Carregando…</div>
+            ) : rows.length===0 ? (
+              <div style={{fontSize:'12px',color:'var(--t3)',padding:'6px 0'}}>Sem despesas no período.</div>
+            ) : (
+              <>
+                {rows.map((cc:any,i:number) => {
+                  const pct = totalCC > 0 ? (cc.valor/totalCC*100) : 0
+                  return (
+                    <div key={i} style={{marginBottom:'7px'}}>
+                      <div className="flex justify-between" style={{fontSize:'11px',marginBottom:'3px'}}>
+                        <span style={{color:'var(--t2)'}}>{cc.nome} <span style={{color:'var(--t3)'}}>({pct.toFixed(0)}%)</span></span>
+                        <span style={{fontWeight:700,color:'var(--cy)'}}>{money(cc.valor)}</span>
+                      </div>
+                      <div style={{height:'5px',background:'rgba(255,255,255,.05)',borderRadius:'3px',overflow:'hidden'}}>
+                        <div style={{height:'100%',width:`${Math.min(pct,100)}%`,background:'linear-gradient(90deg,#f97316,#fb923c)',borderRadius:'3px'}} />
+                      </div>
+                    </div>
+                  )
+                })}
+                <div className="flex justify-between" style={{fontSize:'12px',fontWeight:800,color:'var(--t1)',borderTop:'1px solid var(--bd)',marginTop:'8px',paddingTop:'8px'}}>
+                  <span>TOTAL</span><span style={{color:'#f97316'}}>{money(totalCC)}</span>
+                </div>
+              </>
+            )}
+          </div>
+        )
+      })()}
 
       {/* ═══ OPERAÇÃO: MADEIRA / PRODUÇÃO / VENDAS ═══ (gerente + admin) */}
       {verProducao && (data.woodTonsTotal > 0 || data.prodM3 > 0 || data.salesTons > 0) && (
@@ -720,6 +773,94 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
           </>
         )
       })()}
+
+      {/* ═══ MODAL: resumo do CHECKLIST ═══ */}
+      {verChk && (
+        <div onClick={()=>setVerChk(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,.5)',zIndex:200,display:'flex',alignItems:'flex-end',justifyContent:'center',padding:'0'}}>
+          <div onClick={e=>e.stopPropagation()} style={{background:'var(--bg)',width:'100%',maxWidth:'560px',maxHeight:'85vh',overflowY:'auto',borderRadius:'18px 18px 0 0',padding:'16px',border:'1px solid var(--bd)'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'10px'}}>
+              <div>
+                <div style={{fontSize:'15px',fontWeight:800,color:'var(--t1)'}}>✅ {verChk.machine_nome}{verChk.turno?` · ${verChk.turno}`:''}</div>
+                <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'2px'}}>{verChk.operador_nome} · {verChk.data?fmtD(verChk.data):''} {verChk.created_at?new Date(verChk.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):''}{verChk.hora_maquina?` · ${(+verChk.hora_maquina).toLocaleString('pt-BR')}h`:''}</div>
+              </div>
+              <button onClick={()=>setVerChk(null)} style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',padding:'5px 10px',cursor:'pointer',color:'var(--t2)'}}>✕</button>
+            </div>
+            {verChk._loading ? <div style={{padding:'20px',textAlign:'center',color:'var(--t3)'}}>Carregando…</div> : (
+              <>
+                {(verChk.respostas||[]).length>0 ? (
+                  <div style={{display:'flex',flexDirection:'column',gap:'5px',marginBottom:'12px'}}>
+                    {verChk.respostas.map((r:any,i:number)=>{
+                      const nc = r.status==='nao_conforme'
+                      const cor = nc?'#ef4444':r.status==='conforme'?'#22c55e':'#8a94a3'
+                      return (
+                        <div key={i} style={{display:'flex',justifyContent:'space-between',gap:'8px',padding:'7px 10px',borderRadius:'9px',background:'var(--s1)',border:`1px solid ${nc?'rgba(239,68,68,.35)':'var(--bd)'}`}}>
+                          <span style={{fontSize:'12px',color:'var(--t1)'}}>{r.item_descricao}</span>
+                          <span style={{fontSize:'11px',fontWeight:700,color:cor,whiteSpace:'nowrap'}}>{r.procedimento || (nc?'Não conforme':r.status==='conforme'?'Conforme':'—')}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : <div style={{fontSize:'12px',color:'var(--t3)',marginBottom:'12px'}}>Sem itens registrados.</div>}
+                {(verChk.ocorrencias||[]).length>0 && (
+                  <div>
+                    <div style={{fontSize:'10px',fontWeight:800,color:'#ef4444',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'6px'}}>⚠️ Ocorrências</div>
+                    {verChk.ocorrencias.map((o:any,i:number)=>(
+                      <div key={i} style={{fontSize:'12px',color:'var(--t1)',padding:'7px 10px',borderRadius:'9px',background:'rgba(239,68,68,.06)',border:'1px solid rgba(239,68,68,.3)',marginBottom:'5px'}}>
+                        {o.descricao} {o.gravidade?<span style={{color:'var(--t3)'}}>· {o.gravidade}</span>:''}{o.avisado_quem?<span style={{color:'var(--t3)'}}> · avisado: {o.avisado_quem}</span>:''}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <button onClick={()=>{setVerChk(null);onNavigate('chk_dash')}} style={{marginTop:'12px',width:'100%',padding:'10px',borderRadius:'10px',border:'1px solid var(--bd)',background:'var(--s2)',color:'var(--cy)',fontWeight:700,cursor:'pointer'}}>Abrir no Painel Checklist →</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ═══ MODAL: resumo da SAÍDA DE LÂMINA ═══ */}
+      {verLam && (
+        <div onClick={()=>setVerLam(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,.5)',zIndex:200,display:'flex',alignItems:'flex-end',justifyContent:'center'}}>
+          <div onClick={e=>e.stopPropagation()} style={{background:'var(--bg)',width:'100%',maxWidth:'560px',maxHeight:'85vh',overflowY:'auto',borderRadius:'18px 18px 0 0',padding:'16px',border:'1px solid var(--bd)'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'10px'}}>
+              <div>
+                <div style={{fontSize:'15px',fontWeight:800,color:'var(--t1)'}}>🪵 Romaneio #{verLam.numero} · {verLam.cliente_nome||'—'}</div>
+                <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'2px'}}>{verLam.data?fmtD(verLam.data):''}{verLam.placa?` · Placa ${verLam.placa}`:''}{verLam.motorista?` · ${verLam.motorista}`:''}</div>
+              </div>
+              <button onClick={()=>setVerLam(null)} style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',padding:'5px 10px',cursor:'pointer',color:'var(--t2)'}}>✕</button>
+            </div>
+            {verLam._loading ? <div style={{padding:'20px',textAlign:'center',color:'var(--t3)'}}>Carregando…</div> : (() => {
+              const LBL:any={capa:'Capa',capinha:'Miolo',retalho:'Retalho',aproveitamento:'Aproveit.'}
+              const COR:any={capa:'#2f9e5a',capinha:'#3b82f6',retalho:'#e8a21c',aproveitamento:'#8b5cf6'}
+              const g:Record<string,{m:number;f:number;esp:Set<string>}>={}
+              ;(verLam.itens||[]).forEach((it:any)=>{
+                const t=it.tipo; g[t]=g[t]||{m:0,f:0,esp:new Set()}
+                let m=Number(it.metragem)||0; if(t==='retalho') m=m*0.9
+                g[t].m+=m; g[t].f+=Number(it.n_folhas)||0; if(it.espessura_mm) g[t].esp.add(String(it.espessura_mm))
+              })
+              const ordem=['capa','capinha','retalho','aproveitamento'].filter(t=>g[t])
+              return (
+                <div style={{display:'flex',flexDirection:'column',gap:'7px'}}>
+                  {ordem.map(t=>(
+                    <div key={t} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'9px 11px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)'}}>
+                      <span style={{fontSize:'13px',fontWeight:800,color:COR[t]}}>{LBL[t]}</span>
+                      <span style={{fontSize:'12px',color:'var(--t1)'}}>
+                        {(t==='capa'||t==='capinha')?`${g[t].f} folhas${g[t].esp.size?` (${Array.from(g[t].esp).join('/')}mm)`:''} · `:''}
+                        <b>{g[t].m.toFixed(3)} m³</b>{t==='retalho'?' (−10%)':''}
+                      </span>
+                    </div>
+                  ))}
+                  <div style={{display:'flex',justifyContent:'space-between',paddingTop:'8px',borderTop:'1px solid var(--bd)',marginTop:'4px'}}>
+                    <span style={{fontSize:'13px',fontWeight:800,color:'var(--t1)'}}>Carga total</span>
+                    <span style={{fontSize:'13px',fontWeight:800,color:'#22c55e'}}>{(+verLam.carga_total||0).toFixed(3)} m³</span>
+                  </div>
+                  <button onClick={()=>{setVerLam(null);onNavigate('romlamina')}} style={{marginTop:'8px',width:'100%',padding:'10px',borderRadius:'10px',border:'1px solid var(--bd)',background:'var(--s2)',color:'var(--cy)',fontWeight:700,cursor:'pointer'}}>Abrir Romaneio de Lâmina →</button>
+                </div>
+              )
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
