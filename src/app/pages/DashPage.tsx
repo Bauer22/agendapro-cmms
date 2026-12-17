@@ -938,27 +938,6 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               </Faixa>
             )}
 
-            {/* Últimas manutenções */}
-            <Faixa titulo="🔧 Últimas manutenções" cor="#a78bfa" acao={btn('Ver MP','pm')}>
-              {data.recentMaint?.length ? (
-                <Row>
-                  {data.recentMaint.map((m:any)=>(
-                    <Card key={m.id} cor="#a78bfa"
-                      onClick={()=>setVerCard({titulo:`🔧 ${m.machine_name||'Máquina'}`, cor:'#a78bfa',
-                        linhas:[
-                          {lbl:'Tipo',val:m.type||'—'},
-                          {lbl:'Responsável',val:m.resp||'—'},
-                          {lbl:'Data',val:m.date?fmtD(m.date):'—'},
-                          ...(m.title?[{lbl:'Descrição',val:m.title}]:[]),
-                        ], ir:{txt:'Ver Manutenções',pg:'pm'}})}>
-                      <div style={{fontSize:'12.5px',fontWeight:800,color:'var(--t1)',lineHeight:1.25}}>{m.machine_name||'Máquina'}</div>
-                      <div style={{fontSize:'11px',color:'var(--t1)',marginTop:'2px'}}>{m.type}</div>
-                      <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'4px'}}>👤 {m.resp} · 📅 {fmtD(m.date)}</div>
-                    </Card>
-                  ))}
-                </Row>
-              ) : <Empty icon="🔧" text="Nenhuma manutenção registrada" />}
-            </Faixa>
           </>
         )
       })()}
