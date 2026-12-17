@@ -152,9 +152,11 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   async function loadSaidasLamina() {
     const hoje = new Date()
     const iniMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1).toISOString().slice(0,10)
-    // romaneios de lâmina do mês
+    const ini7d  = new Date(Date.now() - 6*86400000).toISOString().slice(0,10)
+    // carrega o mês atual OU os últimos 7 dias (o que começar antes) — p/ o resumo semanal fechar na virada de mês
+    const iniCarga = ini7d < iniMes ? ini7d : iniMes
     const { data: roms } = await supabase.from('romaneios_lamina')
-      .select('*').gte('data', iniMes).order('data',{ascending:false}).order('created_at',{ascending:false})
+      .select('*').gte('data', iniCarga).order('data',{ascending:false}).order('created_at',{ascending:false})
     if (!roms || !roms.length) { setSaidasLamina([]); return }
     // itens de todos os romaneios do mês
     const ids = roms.map((r:any)=>r.id)
@@ -585,6 +587,43 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
             🔄 Atualizar
           </button>
         </div>
+
+        {/* Resumo da SEMANA (últimos 7 dias): total de metros + tipos (espessura e metragem) */}
+        {(() => {
+          const ini7 = new Date(Date.now() - 6*86400000).toISOString().slice(0,10)
+          const sem = saidasLamina.filter((r:any)=> r.data >= ini7)
+          if (!sem.length) return null
+          const acc = { capa:{m:0,esp:new Set<string>()}, capinha:{m:0,esp:new Set<string>()}, retalho:{m:0}, aproveitamento:{m:0} }
+          sem.forEach((r:any)=>{ const rs=r.resumo; if(!rs) return
+            acc.capa.m += rs.capa.m||0;     rs.capa.esp?.forEach((e:string)=>acc.capa.esp.add(e))
+            acc.capinha.m += rs.capinha.m||0; rs.capinha.esp?.forEach((e:string)=>acc.capinha.esp.add(e))
+            acc.retalho.m += (rs.retalho.m||0)*0.9   // retalho −10%
+            acc.aproveitamento.m += rs.aproveitamento.m||0
+          })
+          const totalSem = acc.capa.m + acc.capinha.m + acc.retalho.m + acc.aproveitamento.m
+          const esp = (s:Set<string>)=> s.size ? ` (esp ${Array.from(s).sort().join('/')}mm)` : ''
+          const tipos:{lbl:string;cor:string;m:number;espTxt:string}[] = []
+          if (acc.capa.m>0)    tipos.push({lbl:'Capa',cor:'#2f9e5a',m:acc.capa.m,espTxt:esp(acc.capa.esp)})
+          if (acc.capinha.m>0) tipos.push({lbl:'Miolo',cor:'#3b82f6',m:acc.capinha.m,espTxt:esp(acc.capinha.esp)})
+          if (acc.retalho.m>0) tipos.push({lbl:'Retalho',cor:'#e8a21c',m:acc.retalho.m,espTxt:' (−10%)'})
+          if (acc.aproveitamento.m>0) tipos.push({lbl:'Aproveit.',cor:'#8b5cf6',m:acc.aproveitamento.m,espTxt:''})
+          return (
+            <div style={{marginBottom:'12px',padding:'10px 12px',borderRadius:'12px',background:'rgba(59,130,246,.06)',border:'1px solid #3b82f6'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',flexWrap:'wrap',gap:'6px',marginBottom:'6px'}}>
+                <span style={{fontSize:'10px',fontWeight:800,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Saída da semana (últimos 7 dias) · {sem.length} carga(s)</span>
+                <span style={{fontSize:'18px',fontWeight:800,color:'#3b82f6',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{n3(totalSem)} m³</span>
+              </div>
+              <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
+                {tipos.map((t,i)=>(
+                  <div key={i} style={{fontSize:'11px',color:'var(--t1)',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',padding:'5px 9px'}}>
+                    <span style={{fontWeight:800,color:t.cor}}>{t.lbl}:</span> {n3(t.m)} m³{t.espTxt}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )
+        })()}
+
         {saidasLamina.length===0 ? (
           <div style={{fontSize:'12px',color:'var(--t3)',padding:'8px 2px'}}>Nenhuma saída de lâmina neste mês.</div>
         ) : (
