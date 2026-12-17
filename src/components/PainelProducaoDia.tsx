@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 
-const DIAS_HIST = 30   // dias de histórico no gráfico (role para a esquerda p/ ver anteriores)
+const DIAS_HIST = 56   // dias de histórico no gráfico (role para a esquerda p/ ver anteriores)
 
 // ═══════════════════════════════════════════════════════════════
 // PainelProducaoDia — painel de produção do dia para o Dashboard.
@@ -130,7 +130,7 @@ export default function PainelProducaoDia() {
 
   // Gráfico de barras em HTML/flex (não SVG): altura fixa em px, idêntico no
   // desktop e no celular, sem distorção. Cada barra tem número em cima e dia embaixo.
-  const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false, onBarClick, selDia, renderDetalhe}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean;onBarClick?:(dia:string)=>void;selDia?:string;renderDetalhe?:(dia:string)=>React.ReactNode}) => {
+  const Bar = ({dados, valorDe, fmt, sub, cor, compacto=false, semanal=false, onBarClick, selDia, renderDetalhe}:{dados:any[];valorDe:(d:any)=>number;fmt:(d:any)=>string;sub?:(d:any)=>string;cor:string;compacto?:boolean;semanal?:boolean;onBarClick?:(dia:string)=>void;selDia?:string;renderDetalhe?:(dia:string)=>React.ReactNode}) => {
     const max = Math.max(1, ...dados.map(valorDe))
     const alturaBarras = compacto ? 46 : 150   // px da área das barras
     const scrollRef = useRef<HTMLDivElement|null>(null)
@@ -166,6 +166,30 @@ export default function PainelProducaoDia() {
               )
             })}
           </div>
+          {/* Faixa POR SEMANA, alinhada sob cada grupo de 7 dias (rola junto) */}
+          {semanal && (() => {
+            // agrupa em semanas de 7, alinhando pela direita (semana atual = último grupo)
+            const grupos:any[][] = []
+            for (let i=dados.length; i>0; i-=7) grupos.unshift(dados.slice(Math.max(0,i-7), i))
+            return (
+              <div style={{display:'flex',gap:`${GAP}px`,padding:'0 2px',marginTop:'6px'}}>
+                {grupos.map((g,gi)=>{
+                  const tot = g.reduce((s:number,d:any)=>s+(Number(valorDe(d))||0),0)
+                  const cr = g.filter((d:any)=>d.renda!=null)
+                  const rm = cr.length ? cr.reduce((s:number,d:any)=>s+d.renda,0)/cr.length : null
+                  const largura = g.length*COLW + (g.length-1)*GAP
+                  return (
+                    <div key={gi} style={{flex:'0 0 auto',width:`${largura}px`,textAlign:'center',
+                      padding:'6px 4px',borderRadius:'10px',background:'rgba(34,197,94,.06)',border:'1px solid var(--bd)'}}>
+                      <div style={{fontSize:'8px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.3px',fontWeight:700}}>Semana</div>
+                      <div style={{fontSize:'13px',fontWeight:800,color:'#22c55e',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{m3fmt(tot)} m³</div>
+                      {rm!=null && <div style={{fontSize:'10px',fontWeight:700,color:'#a78bfa',whiteSpace:'nowrap'}}>renda méd. {rm.toFixed(2)}</div>}
+                    </div>
+                  )
+                })}
+              </div>
+            )
+          })()}
         </div>
       </div>
       {/* Detalhamento FORA do scroll horizontal (largura total, não corta no celular) */}
@@ -217,32 +241,9 @@ export default function PainelProducaoDia() {
 
 
       {/* Gráfico produção semanal */}
-      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 30 dias (toque num dia p/ ver os tipos)</div>
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'6px'}}>Produção por dia (m³) — últimos 56 dias (toque num dia p/ ver os tipos)</div>
 
-      {/* Resumo da SEMANA (últimos 7 dias) — centralizado */}
-      {(() => {
-        const ult7 = semana.slice(-7)
-        const totalSemana = ult7.reduce((s:number,d:any)=>s+(Number(d.total_m3)||0),0)
-        const comRenda = ult7.filter((d:any)=>d.renda!=null)
-        const rendaMediaSemana = comRenda.length ? comRenda.reduce((s:number,d:any)=>s+d.renda,0)/comRenda.length : null
-        if (totalSemana<=0) return null
-        return (
-          <div style={{display:'flex',justifyContent:'center',gap:'10px',flexWrap:'wrap',marginBottom:'10px'}}>
-            <div style={{textAlign:'center',padding:'8px 16px',borderRadius:'12px',background:'rgba(34,197,94,.08)',border:'1px solid #22c55e'}}>
-              <div style={{fontSize:'9px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Produção da semana</div>
-              <div style={{fontSize:'18px',fontWeight:800,color:'#22c55e',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{m3fmt(totalSemana)} m³</div>
-            </div>
-            {rendaMediaSemana!=null && (
-              <div style={{textAlign:'center',padding:'8px 16px',borderRadius:'12px',background:'rgba(167,139,250,.1)',border:'1px solid #a78bfa'}}>
-                <div style={{fontSize:'9px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Renda média da semana</div>
-                <div style={{fontSize:'18px',fontWeight:800,color:'#a78bfa',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{rendaMediaSemana.toFixed(2)}</div>
-              </div>
-            )}
-          </div>
-        )
-      })()}
-
-      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" onBarClick={(dia)=>setDiaSel(dia)} selDia={diaSel}
+      <Bar dados={semana} valorDe={(d)=>d.total_m3} fmt={(d)=>m3fmt(d.total_m3)} sub={(d)=>d.renda!=null?`renda ${d.renda.toFixed(2)}`:''} cor="#22c55e" semanal onBarClick={(dia)=>setDiaSel(dia)} selDia={diaSel}
         renderDetalhe={(dia:string)=>{
           const ORD: Record<string,number> = { capa:0, capinha:1, retalho:2, aproveitamento:3 }
           const LBL: Record<string,string> = { capa:'Capa', capinha:'Miolo', retalho:'Retalho', aproveitamento:'Aproveit.' }
@@ -275,7 +276,7 @@ export default function PainelProducaoDia() {
         }} />
 
       {/* Gráfico tempo médio entre pacotes */}
-      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — últimos 30 dias</div>
+      <div style={{fontSize:'9.5px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',margin:'12px 0 6px'}}>Tempo médio entre pacotes (min) — últimos 56 dias</div>
       <Bar dados={semana} valorDe={(d)=>d.media_min||0} fmt={(d)=>d.media_min!=null?d.media_min.toFixed(0):'—'} cor="#38bdf8" compacto />
     </div>
   )
