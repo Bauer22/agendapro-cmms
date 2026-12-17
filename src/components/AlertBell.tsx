@@ -83,7 +83,7 @@ export default function AlertBell({ onNavigate }: Props) {
       </button>
 
       {aberto && (
-        <div style={{position:'absolute',top:'46px',right:0,width:'330px',maxHeight:'420px',overflowY:'auto',
+        <div style={{position:'fixed',top:'58px',right:'8px',left:'auto',width:'min(94vw,360px)',maxWidth:'calc(100vw - 16px)',maxHeight:'70vh',overflowY:'auto',
           background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'14px',
           boxShadow:'0 20px 50px rgba(0,0,0,.3)',zIndex:100000,padding:'10px'}}>
           <div style={{fontWeight:800,fontSize:'13px',color:'var(--t1)',padding:'6px 8px 10px',borderBottom:'1px solid var(--bd)',marginBottom:'6px'}}>
@@ -96,9 +96,9 @@ export default function AlertBell({ onNavigate }: Props) {
               style={{display:'flex',gap:'10px',padding:'9px 8px',borderRadius:'9px',cursor:a.aba?'pointer':'default',
                 borderLeft:`3px solid ${a.nivel==='rd'?'var(--rd)':'var(--am)'}`,marginBottom:'4px',background:'var(--s2)'}}>
               <span style={{fontSize:'17px'}}>{a.icon}</span>
-              <div style={{minWidth:0}}>
-                <div style={{fontSize:'12.5px',fontWeight:700,color:'var(--t1)',lineHeight:1.25}}>{a.titulo}</div>
-                <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'1px'}}>{a.sub}</div>
+              <div style={{minWidth:0,flex:1}}>
+                <div style={{fontSize:'12.5px',fontWeight:700,color:'var(--t1)',lineHeight:1.25,wordBreak:'break-word'}}>{a.titulo}</div>
+                <div style={{fontSize:'11px',color:'var(--t3)',marginTop:'1px',wordBreak:'break-word'}}>{a.sub}</div>
               </div>
             </div>
           ))}
