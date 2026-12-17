@@ -59,18 +59,22 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
 
   async function loadHistorico() {
     const { data } = await supabase.from('producao_dia').select('*').order('dia',{ascending:false}).limit(120)
-    // conta pacotes e soma m³ por dia
-    const dias = (data||[]).map((d:any)=>d.dia)
+    // normaliza SEMPRE a data para YYYY-MM-DD (evita descasar por hora/timezone)
+    const d10 = (v:any)=> String(v||'').slice(0,10)
+    const dias = (data||[]).map((d:any)=>d10(d.dia))
     let resumo:Record<string,{qtd:number,m3:number}> = {}
     if (dias.length>0) {
-      const { data: pk } = await supabase.from('producao_pacotes').select('dia,categoria,volume_m3').in('dia', dias)
-      ;(pk||[]).forEach((p:any)=>{ const r = resumo[p.dia]||{qtd:0,m3:0}; r.qtd++; r.m3+=volDesc(p); resumo[p.dia]=r })
+      // busca por range (mais robusto que .in com formatos variados) + limit alto
+      const ini = dias.reduce((a,b)=> a<b?a:b), fim = dias.reduce((a,b)=> a>b?a:b)
+      const { data: pk } = await supabase.from('producao_pacotes').select('dia,categoria,volume_m3').gte('dia',ini).lte('dia',fim+'T23:59:59').limit(50000)
+      ;(pk||[]).forEach((p:any)=>{ const k=d10(p.dia); const r = resumo[k]||{qtd:0,m3:0}; r.qtd++; r.m3+=volDesc(p); resumo[k]=r })
     }
     setHistorico((data||[]).map((d:any)=>{
-      const prod = resumo[d.dia]?.m3||0                             // total produzido (soma dos pacotes)
+      const k = d10(d.dia)
+      const prod = resumo[k]?.m3||0                                 // total produzido (soma dos pacotes)
       const tanqueLiq = (+d.tanque_m3||0) - (+d.sobra_m3||0)        // tanque laminado (tanque - sobra)
       const renda = prod > 0 ? (tanqueLiq / prod) : 0               // rendimento do dia (tanque ÷ produzido)
-      return { ...d, _qtd: resumo[d.dia]?.qtd||0, _m3: prod, _tanque: tanqueLiq, _renda: renda }
+      return { ...d, _qtd: resumo[k]?.qtd||0, _m3: prod, _tanque: tanqueLiq, _renda: renda }
     }))
   }
 
