@@ -19,6 +19,29 @@ const volDesc = (p:any) => { const m = Number(p.volume_m3)||0; return (p.categor
 const REFRESH_MS = 5 * 60 * 1000
 
 function diaISO(d:Date){ return d.toISOString().split('T')[0] }
+
+// Busca TODOS os registros de producao_pacotes num intervalo de dias, paginando em
+// blocos de 1000 via .range() — necessário porque o servidor PostgREST mantém um teto
+// de 1000 linhas por resposta mesmo com .limit() maior, o que cortava dias do meio
+// (ex.: o dia 15) quando o total do período passava de 1000 pacotes.
+async function fetchPacotesRange(cols:string, ini:string, fim:string){
+  const PAG = 1000
+  let desde = 0
+  const acc:any[] = []
+  for(;;){
+    const { data, error } = await supabase
+      .from('producao_pacotes')
+      .select(cols)
+      .gte('dia', ini).lte('dia', fim)
+      .order('dia', { ascending: true })
+      .range(desde, desde + PAG - 1)
+    if(error || !data || data.length===0) break
+    acc.push(...data)
+    if(data.length < PAG) break   // última página
+    desde += PAG
+  }
+  return { data: acc }   // mesmo formato { data } das demais queries
+}
 function labelDia(iso:string){ const [,,dd]=iso.split('-'); const dt=new Date(iso+'T00:00:00'); const w=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'][dt.getDay()]; return `${w} ${dd}` }
 
 export default function PainelProducaoDia(_props: { profile?: any; can?: (p:string)=>boolean; onNavigate?: (p:any)=>void } = {}) {
@@ -40,11 +63,12 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
     const iniMes = diaISO(new Date(agora.getFullYear(), agora.getMonth(), 1))  // 1º dia do mês
     const [ph, ps, pr, pm, prm] = await Promise.all([
       supabase.from('producao_pacotes').select('*').eq('dia',hoje).order('created_at',{ascending:true}),
-      supabase.from('producao_pacotes').select('dia,categoria,espessura,volume_m3,created_at').gte('dia',ini).lte('dia',hoje).limit(50000),
+      // histórico (56 dias): pagina em blocos de 1000 p/ não perder dias quando o período passa de 1000 pacotes
+      fetchPacotesRange('dia,categoria,espessura,volume_m3,created_at', ini, hoje),
       // renda do dia = tanque ÷ produzido (production_records)
       supabase.from('production_records').select('prod_date,tank_m3,produced_m3').gte('prod_date',ini).lte('prod_date',hoje),
-      // produção do mês (m³)
-      supabase.from('producao_pacotes').select('categoria,volume_m3').gte('dia',iniMes).lte('dia',hoje).limit(50000),
+      // produção do mês (m³): idem, paginado
+      fetchPacotesRange('categoria,volume_m3', iniMes, hoje),
       // renda do mês (soma tanque ÷ soma produzido no mês)
       supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date',iniMes).lte('prod_date',hoje),
     ])
