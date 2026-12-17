@@ -152,7 +152,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   async function loadSaidasLamina() {
     const hoje = new Date()
     const iniMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1).toISOString().slice(0,10)
-    const ini7d  = new Date(Date.now() - 6*86400000).toISOString().slice(0,10)
+    const ini7d  = new Date(Date.now() - 55*86400000).toISOString().slice(0,10)  // 8 semanas p/ rolar
     // carrega o mês atual OU os últimos 7 dias (o que começar antes) — p/ o resumo semanal fechar na virada de mês
     const iniCarga = ini7d < iniMes ? ini7d : iniMes
     const { data: roms } = await supabase.from('romaneios_lamina')
@@ -581,91 +581,110 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
       }}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
-          <div style={{fontSize:'10.5px',fontWeight:800,color:'#3b82f6',textTransform:'uppercase',letterSpacing:'1px'}}>🪵 Saídas de lâmina — {saidasLamina.length} carga(s) no mês (role p/ ver todas)</div>
+          <div style={{fontSize:'10.5px',fontWeight:800,color:'#3b82f6',textTransform:'uppercase',letterSpacing:'1px'}}>🪵 Saídas de lâmina — {saidasLamina.length} carga(s) · por semana (role p/ ver semanas anteriores)</div>
           <button onClick={loadSaidasLamina}
             style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'9px',padding:'6px 11px',color:'var(--cy)',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>
             🔄 Atualizar
           </button>
         </div>
 
-        {/* Resumo da SEMANA (últimos 7 dias): total de metros + tipos (espessura e metragem) */}
-        {(() => {
-          const ini7 = new Date(Date.now() - 6*86400000).toISOString().slice(0,10)
-          const sem = saidasLamina.filter((r:any)=> r.data >= ini7)
-          if (!sem.length) return null
-          const acc = { capa:{m:0,esp:new Set<string>()}, capinha:{m:0,esp:new Set<string>()}, retalho:{m:0}, aproveitamento:{m:0} }
-          sem.forEach((r:any)=>{ const rs=r.resumo; if(!rs) return
-            acc.capa.m += rs.capa.m||0;     rs.capa.esp?.forEach((e:string)=>acc.capa.esp.add(e))
-            acc.capinha.m += rs.capinha.m||0; rs.capinha.esp?.forEach((e:string)=>acc.capinha.esp.add(e))
-            acc.retalho.m += (rs.retalho.m||0)*0.9   // retalho −10%
-            acc.aproveitamento.m += rs.aproveitamento.m||0
+        {saidasLamina.length===0 ? (
+          <div style={{fontSize:'12px',color:'var(--t3)',padding:'8px 2px'}}>Nenhuma saída de lâmina neste mês.</div>
+        ) : (() => {
+          // Agrupa as cargas por SEMANA DE CALENDÁRIO (segunda→domingo).
+          const segDaSemana = (iso:string)=>{
+            const d = new Date(iso+'T00:00:00'); const dow=(d.getDay()+6)%7; d.setDate(d.getDate()-dow)
+            return d.toISOString().slice(0,10)
+          }
+          const semanas: {chave:string; cargas:any[]}[] = []
+          saidasLamina.forEach((r:any)=>{
+            const k = segDaSemana(r.data)
+            let g = semanas.find(s=>s.chave===k); if(!g){ g={chave:k,cargas:[]}; semanas.push(g) }
+            g.cargas.push(r)
           })
-          const totalSem = acc.capa.m + acc.capinha.m + acc.retalho.m + acc.aproveitamento.m
-          const esp = (s:Set<string>)=> s.size ? ` (esp ${Array.from(s).sort().join('/')}mm)` : ''
-          const tipos:{lbl:string;cor:string;m:number;espTxt:string}[] = []
-          if (acc.capa.m>0)    tipos.push({lbl:'Capa',cor:'#2f9e5a',m:acc.capa.m,espTxt:esp(acc.capa.esp)})
-          if (acc.capinha.m>0) tipos.push({lbl:'Miolo',cor:'#3b82f6',m:acc.capinha.m,espTxt:esp(acc.capinha.esp)})
-          if (acc.retalho.m>0) tipos.push({lbl:'Retalho',cor:'#e8a21c',m:acc.retalho.m,espTxt:' (−10%)'})
-          if (acc.aproveitamento.m>0) tipos.push({lbl:'Aproveit.',cor:'#8b5cf6',m:acc.aproveitamento.m,espTxt:''})
+          const cardCarga = (r:any) => {
+            const rs = r.resumo; const ehHoje = r.data === hojeISO
+            const linhasCat: {lbl:string;cor:string;txt:string}[] = []
+            if (rs) {
+              const esp = (s:Set<string>)=> s && s.size ? ` (esp ${Array.from(s).join('/')}mm)` : ''
+              if (rs.capa.p||rs.capa.m)       linhasCat.push({lbl:'Capa',cor:'#2f9e5a',txt:`${rs.capa.p} folhas${esp(rs.capa.esp)} · ${n3(rs.capa.m)} m³`})
+              if (rs.capinha.p||rs.capinha.m) linhasCat.push({lbl:'Miolo',cor:'#3b82f6',txt:`${rs.capinha.p} folhas${esp(rs.capinha.esp)} · ${n3(rs.capinha.m)} m³`})
+              if (rs.retalho.p||rs.retalho.m) linhasCat.push({lbl:'Retalho',cor:'#e8a21c',txt:`${rs.retalho.p} pacotes · ${n3(rs.retalho.m*0.9)} m³ (−10%)`})
+              if (rs.aproveitamento.p||rs.aproveitamento.m) linhasCat.push({lbl:'Aproveit.',cor:'#8b5cf6',txt:`${rs.aproveitamento.p} pacotes · ${n3(rs.aproveitamento.m)} m³`})
+            }
+            return (
+              <div key={r.id} onClick={()=>abrirLamina(r)} title="Ver resumo da saída"
+                className="rounded-2xl" style={{flex:'0 0 auto',minWidth:'230px',maxWidth:'260px',position:'relative',overflow:'hidden',padding:'11px 12px',cursor:'pointer',
+                  background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border: ehHoje?'1px solid #3b82f6':'1px solid var(--bd)',
+                  boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
+                <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:'#3b82f6',boxShadow:'0 0 12px #3b82f6'}} />
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'6px'}}>
+                  <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",letterSpacing:'-.3px'}}>#{r.numero} · {r.cliente_nome||'—'}</div>
+                  <span style={{fontSize:'8.5px',fontWeight:700,color: ehHoje?'#3b82f6':'var(--t3)',whiteSpace:'nowrap',border:`1px solid ${ehHoje?'#3b82f6':'var(--bd)'}`,borderRadius:'5px',padding:'1px 5px'}}>{ehHoje?'HOJE':fmtD(r.data)}</span>
+                </div>
+                {r.placa && <div style={{fontSize:'9px',color:'var(--t3)',marginTop:'1px'}}>Placa {r.placa}{r.motorista?` · ${r.motorista}`:''}</div>}
+                <div style={{marginTop:'8px',display:'flex',flexDirection:'column',gap:'4px'}}>
+                  {linhasCat.map((c,i)=>(
+                    <div key={i} style={{fontSize:'11px',color:'var(--t1)',lineHeight:1.3}}>
+                      <span style={{fontWeight:800,color:c.cor}}>{c.lbl}:</span> {c.txt}
+                    </div>
+                  ))}
+                  {linhasCat.length===0 && <div style={{fontSize:'10px',color:'var(--t3)'}}>Sem itens</div>}
+                </div>
+                <div style={{marginTop:'8px',paddingTop:'6px',borderTop:'1px solid var(--bd)',fontSize:'11px',fontWeight:800,color:'#22c55e'}}>
+                  Carga total: {n3(r.carga_total)} m³
+                </div>
+              </div>
+            )
+          }
+          const rotuloSemana = (chave:string)=>{
+            const seg = new Date(chave+'T00:00:00'); const dom = new Date(seg); dom.setDate(dom.getDate()+6)
+            const f=(d:Date)=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}`
+            return `${f(seg)} a ${f(dom)}`
+          }
           return (
-            <div style={{marginBottom:'12px',padding:'10px 12px',borderRadius:'12px',background:'rgba(59,130,246,.06)',border:'1px solid #3b82f6'}}>
-              <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',flexWrap:'wrap',gap:'6px',marginBottom:'6px'}}>
-                <span style={{fontSize:'10px',fontWeight:800,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Saída da semana (últimos 7 dias) · {sem.length} carga(s)</span>
-                <span style={{fontSize:'18px',fontWeight:800,color:'#3b82f6',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{n3(totalSem)} m³</span>
-              </div>
-              <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
-                {tipos.map((t,i)=>(
-                  <div key={i} style={{fontSize:'11px',color:'var(--t1)',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',padding:'5px 9px'}}>
-                    <span style={{fontWeight:800,color:t.cor}}>{t.lbl}:</span> {n3(t.m)} m³{t.espTxt}
+            <div style={{display:'flex',gap:'16px',overflowX:'auto',paddingBottom:'6px'}}>
+              {semanas.map((s)=>{
+                // total e tipos da semana
+                const acc = { capa:{m:0,esp:new Set<string>()}, capinha:{m:0,esp:new Set<string>()}, retalho:{m:0}, aproveitamento:{m:0} }
+                s.cargas.forEach((r:any)=>{ const rs=r.resumo; if(!rs) return
+                  acc.capa.m+=rs.capa.m||0; rs.capa.esp?.forEach((e:string)=>acc.capa.esp.add(e))
+                  acc.capinha.m+=rs.capinha.m||0; rs.capinha.esp?.forEach((e:string)=>acc.capinha.esp.add(e))
+                  acc.retalho.m+=(rs.retalho.m||0)*0.9; acc.aproveitamento.m+=rs.aproveitamento.m||0
+                })
+                const totalSem = acc.capa.m+acc.capinha.m+acc.retalho.m+acc.aproveitamento.m
+                const esp=(x:Set<string>)=> x.size?` (${Array.from(x).sort().join('/')}mm)`:''
+                const tipos:{lbl:string;cor:string;m:number;e:string}[]=[]
+                if(acc.capa.m>0) tipos.push({lbl:'Capa',cor:'#2f9e5a',m:acc.capa.m,e:esp(acc.capa.esp)})
+                if(acc.capinha.m>0) tipos.push({lbl:'Miolo',cor:'#3b82f6',m:acc.capinha.m,e:esp(acc.capinha.esp)})
+                if(acc.retalho.m>0) tipos.push({lbl:'Retalho',cor:'#e8a21c',m:acc.retalho.m,e:' −10%'})
+                if(acc.aproveitamento.m>0) tipos.push({lbl:'Aprov.',cor:'#8b5cf6',m:acc.aproveitamento.m,e:''})
+                return (
+                  <div key={s.chave} style={{flex:'0 0 auto',display:'flex',flexDirection:'column',gap:'8px'}}>
+                    {/* cargas da semana, lado a lado */}
+                    <div style={{display:'flex',gap:'10px'}}>
+                      {s.cargas.map(cardCarga)}
+                    </div>
+                    {/* faixa de total da semana, alinhada sob as cargas */}
+                    <div style={{padding:'9px 12px',borderRadius:'12px',background:'rgba(59,130,246,.06)',border:'1px solid #3b82f6'}}>
+                      <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'10px',marginBottom:'5px'}}>
+                        <span style={{fontSize:'10px',fontWeight:800,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Semana {rotuloSemana(s.chave)} · {s.cargas.length} carga(s)</span>
+                        <span style={{fontSize:'17px',fontWeight:800,color:'#3b82f6',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px',whiteSpace:'nowrap'}}>{n3(totalSem)} m³</span>
+                      </div>
+                      <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
+                        {tipos.map((t,i)=>(
+                          <div key={i} style={{fontSize:'11px',color:'var(--t1)',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',padding:'4px 8px',whiteSpace:'nowrap'}}>
+                            <span style={{fontWeight:800,color:t.cor}}>{t.lbl}:</span> {n3(t.m)} m³{t.e}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                ))}
-              </div>
+                )
+              })}
             </div>
           )
         })()}
-
-        {saidasLamina.length===0 ? (
-          <div style={{fontSize:'12px',color:'var(--t3)',padding:'8px 2px'}}>Nenhuma saída de lâmina neste mês.</div>
-        ) : (
-          <div style={{display:'flex',gap:'10px',overflowX:'auto',paddingBottom:'6px'}}>
-            {saidasLamina.map((r:any)=>{
-              const rs = r.resumo
-              const ehHoje = r.data === hojeISO
-              const linhasCat: {lbl:string;cor:string;txt:string}[] = []
-              if (rs) {
-                const esp = (s:Set<string>)=> s && s.size ? ` (esp ${Array.from(s).join('/')}mm)` : ''
-                if (rs.capa.p||rs.capa.m)       linhasCat.push({lbl:'Capa',cor:'#2f9e5a',txt:`${rs.capa.p} folhas${esp(rs.capa.esp)} · ${n3(rs.capa.m)} m³`})
-                if (rs.capinha.p||rs.capinha.m) linhasCat.push({lbl:'Miolo',cor:'#3b82f6',txt:`${rs.capinha.p} folhas${esp(rs.capinha.esp)} · ${n3(rs.capinha.m)} m³`})
-                if (rs.retalho.p||rs.retalho.m) linhasCat.push({lbl:'Retalho',cor:'#e8a21c',txt:`${rs.retalho.p} pacotes · ${n3(rs.retalho.m*0.9)} m³ (−10%)`})
-                if (rs.aproveitamento.p||rs.aproveitamento.m) linhasCat.push({lbl:'Aproveit.',cor:'#8b5cf6',txt:`${rs.aproveitamento.p} pacotes · ${n3(rs.aproveitamento.m)} m³`})
-              }
-              return (
-                <div key={r.id} onClick={()=>abrirLamina(r)} title="Ver resumo da saída"
-                  className="rounded-2xl" style={{flex:'0 0 auto',minWidth:'230px',maxWidth:'260px',position:'relative',overflow:'hidden',padding:'11px 12px',cursor:'pointer',
-                    background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border: ehHoje?'1px solid #3b82f6':'1px solid var(--bd)',
-                    boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
-                  <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:'#3b82f6',boxShadow:'0 0 12px #3b82f6'}} />
-                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'6px'}}>
-                    <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",letterSpacing:'-.3px'}}>#{r.numero} · {r.cliente_nome||'—'}</div>
-                    <span style={{fontSize:'8.5px',fontWeight:700,color: ehHoje?'#3b82f6':'var(--t3)',whiteSpace:'nowrap',border:`1px solid ${ehHoje?'#3b82f6':'var(--bd)'}`,borderRadius:'5px',padding:'1px 5px'}}>{ehHoje?'HOJE':fmtD(r.data)}</span>
-                  </div>
-                  {r.placa && <div style={{fontSize:'9px',color:'var(--t3)',marginTop:'1px'}}>Placa {r.placa}{r.motorista?` · ${r.motorista}`:''}</div>}
-                  <div style={{marginTop:'8px',display:'flex',flexDirection:'column',gap:'4px'}}>
-                    {linhasCat.map((c,i)=>(
-                      <div key={i} style={{fontSize:'11px',color:'var(--t1)',lineHeight:1.3}}>
-                        <span style={{fontWeight:800,color:c.cor}}>{c.lbl}:</span> {c.txt}
-                      </div>
-                    ))}
-                    {linhasCat.length===0 && <div style={{fontSize:'10px',color:'var(--t3)'}}>Sem itens</div>}
-                  </div>
-                  <div style={{marginTop:'8px',paddingTop:'6px',borderTop:'1px solid var(--bd)',fontSize:'11px',fontWeight:800,color:'#22c55e'}}>
-                    Carga total: {n3(r.carga_total)} m³
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
       </div>
       )}
 
