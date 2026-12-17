@@ -13,6 +13,7 @@ const DIAS_HIST = 56   // dias de histórico no gráfico (role para a esquerda p
 // ═══════════════════════════════════════════════════════════════
 
 const m3fmt = (v:number) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
+const m3fmt3 = (v:number) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})  // 3 casas, vírgula decimal pt-BR
 // volume do pacote com o desconto do retalho (-10%) já aplicado — usado em todos os totais
 const volDesc = (p:any) => { const m = Number(p.volume_m3)||0; return (p.categoria==='retalho') ? m*0.9 : m }
 const REFRESH_MS = 5 * 60 * 1000
@@ -107,7 +108,7 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
       }
       const rd = rendaByDia[k]
       const renda = (rd && rd.prod>0) ? rd.tank/rd.prod : null
-      dias.push({ dia:k, total_m3:b?b.total:0, media_min:media, renda })
+      dias.push({ dia:k, total_m3:b?b.total:0, media_min:media, renda, tank:rd?rd.tank:0, prod:rd?rd.prod:0 })
     }
     setSemana(dias)
     setUltima(new Date())
@@ -186,8 +187,10 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
               <div style={{display:'flex',gap:`${GAP}px`,padding:'0 2px',marginTop:'6px'}}>
                 {grupos.map((g,gi)=>{
                   const tot = g.reduce((s:number,d:any)=>s+(Number(valorDe(d))||0),0)
-                  const cr = g.filter((d:any)=>d.renda!=null)
-                  const rm = cr.length ? cr.reduce((s:number,d:any)=>s+d.renda,0)/cr.length : null
+                  // renda média PONDERADA (Σtanque ÷ Σproduzido) — igual à renda do mês e ao Gerencial
+                  const sT = g.reduce((s:number,d:any)=>s+(Number(d.tank)||0),0)
+                  const sP = g.reduce((s:number,d:any)=>s+(Number(d.prod)||0),0)
+                  const rm = sP>0 ? sT/sP : null
                   const largura = g.length*COLW + (g.length-1)*GAP
                   return (
                     <div key={gi} style={{flex:'0 0 auto',width:`${largura}px`,textAlign:'center',
@@ -277,7 +280,7 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
                       <span style={{width:'8px',height:'8px',borderRadius:'50%',background:COR[x.tipo]||'#888',display:'inline-block'}} />
                       <span style={{fontSize:'12px',fontWeight:800,color:'var(--t1)'}}>{LBL[x.tipo]||x.tipo}</span>
                       {x.esp && <span style={{fontSize:'11px',color:'var(--t3)'}}>{x.esp}mm</span>}
-                      <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e'}}>{x.m.toFixed(3)} m³</span>
+                      <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e'}}>{m3fmt3(x.m)} m³</span>
                     </div>
                   ))}
                 </div>
