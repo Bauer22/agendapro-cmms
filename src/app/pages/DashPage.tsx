@@ -626,7 +626,9 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
             acc.capinha.m+=rs.capinha.m||0; rs.capinha.esp?.forEach((e:string)=>acc.capinha.esp.add(e))
             acc.retalho.m+=(rs.retalho.m||0)*0.9; acc.aproveitamento.m+=rs.aproveitamento.m||0
           })
-          const total = acc.capa.m+acc.capinha.m+acc.retalho.m+acc.aproveitamento.m
+          // TOTAL = soma da carga_total de TODAS as cargas (inclui as sem itens detalhados),
+          // para o total bater com as cargas listadas. O detalhamento por tipo é informativo.
+          const total = cargas.reduce((s:number,r:any)=> s + (Number(r.carga_total)||0), 0)
           const esp=(x:Set<string>)=> x.size?` (${Array.from(x).sort().join('/')}mm)`:''
           const tipos:{lbl:string;cor:string;m:number;e:string}[]=[]
           if(acc.capa.m>0) tipos.push({lbl:'Capa',cor:'#2f9e5a',m:acc.capa.m,e:esp(acc.capa.esp)})
