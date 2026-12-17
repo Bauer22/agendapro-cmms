@@ -173,6 +173,7 @@ export default function UsersPage({ profile, can }: Props) {
         const { error } = await supabase.from('profiles').update({
           display_name: editing.display_name, role: editing.role,
           shift: editing.shift, sector: editing.sector, code: editing.code,
+          notificacoes_ativas: editing.notificacoes_ativas !== false,
         }).eq('id', editing.id)
         if (error) throw error
         toast.success('Usuário atualizado ✅')
@@ -418,6 +419,22 @@ export default function UsersPage({ profile, can }: Props) {
         </div>
         <Input label="Setor" value={editing.sector} onChange={(v:string)=>setEdit((e:any)=>({...e,sector:v}))} placeholder="Ex: Manutenção" />
         <Input label="Matrícula" value={editing.code} onChange={(v:string)=>setEdit((e:any)=>({...e,code:v}))} placeholder="00123" />
+        {/* Notificações no celular — libera o push de alterações de lançamento p/ este usuário */}
+        {!isNew && (
+          <div onClick={()=>setEdit((e:any)=>({...e, notificacoes_ativas: !(e.notificacoes_ativas!==false) }))}
+            className="flex items-center justify-between rounded-xl p-2.5 mt-1 cursor-pointer"
+            style={{background:'var(--s2)',border:'1px solid var(--bd)'}}>
+            <div>
+              <div className="text-xs font-bold" style={{color:'var(--t1)'}}>🔔 Receber notificações no celular</div>
+              <div className="text-xs" style={{color:'var(--t3)'}}>Avisa a cada alteração de lançamento</div>
+            </div>
+            <div style={{width:'42px',height:'24px',borderRadius:'12px',position:'relative',transition:'all .18s',
+              background: (editing.notificacoes_ativas!==false) ? 'var(--gn)' : 'var(--bd2)'}}>
+              <div style={{position:'absolute',top:'2px',left:(editing.notificacoes_ativas!==false)?'20px':'2px',
+                width:'20px',height:'20px',borderRadius:'50%',background:'#fff',transition:'all .18s'}} />
+            </div>
+          </div>
+        )}
         {/* Permissions preview */}
         <div className="rounded-xl p-2.5 mt-1" style={{background:'var(--s2)',border:'1px solid var(--bd)'}}>
           <div className="text-xs font-bold mb-1.5" style={{color:'var(--t2)'}}>PERMISSÕES DESTE PERFIL</div>
