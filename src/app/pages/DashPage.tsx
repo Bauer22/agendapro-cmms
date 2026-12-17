@@ -28,6 +28,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   const [verChk, setVerChk] = useState<any>(null)   // modal resumo de checklist
   const [verLam, setVerLam] = useState<any>(null)   // modal resumo de saída de lâmina
   const [detLoading, setDetLoading] = useState(false)
+  const [madStock, setMadStock] = useState<{tons:number;dias:number|null}|null>(null)  // estoque de madeira (t) + dias de cobertura
   const [period, setPeriod] = useState<'mes'|'30d'|'ano'|'custom'>('mes')
   const [pFrom, setPFrom]   = useState('')
   const [pTo, setPTo]       = useState('')
@@ -38,6 +39,24 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   useEffect(() => { loadChkDia() }, [])
   useEffect(() => { loadSaidasLamina() }, [])
   useEffect(() => { if (verFinanceiro) loadCentroCusto(periodoCC) }, [periodoCC, verFinanceiro])
+  useEffect(() => { if (verProducao) loadEstoqueMadeira() }, [verProducao])
+
+  // Estoque de madeira (toneladas) + dias de cobertura — fonte oficial (estoque_madeira_mensal)
+  async function loadEstoqueMadeira() {
+    try {
+      const { data: em } = await supabase
+        .from('estoque_madeira_mensal')
+        .select('mes,toneladas_final,toneladas_consumo')
+        .order('mes', { ascending:false }).limit(3)
+      if (!em || !em.length) { setMadStock(null); return }
+      const tons = parseFloat(em[0].toneladas_final) || 0           // saldo do último mês fechado
+      // consumo médio diário dos meses fechados retornados (nº de meses × 30 dias aprox.)
+      const consumoTot = em.reduce((s:number,e:any)=>s+(parseFloat(e.toneladas_consumo)||0),0)
+      const consumoDia = consumoTot>0 ? consumoTot/(em.length*30) : 0
+      const dias = consumoDia>0 ? Math.round(tons/consumoDia) : null
+      setMadStock({ tons, dias })
+    } catch { setMadStock(null) }
+  }
 
   // Despesas por centro de custo, por período (mês atual / últimos 3 meses / ano)
   async function loadCentroCusto(pp: 'mes'|'3meses'|'ano') {
@@ -49,12 +68,19 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
     if (pp==='mes')      ini = new Date(agora.getFullYear(), agora.getMonth(), 1).toISOString().slice(0,10)
     else if (pp==='3meses') ini = new Date(agora.getFullYear(), agora.getMonth()-2, 1).toISOString().slice(0,10)
     else                 ini = new Date(agora.getFullYear(), 0, 1).toISOString().slice(0,10)
+    // Meses (YYYY-MM) que caem no período — p/ somar o custo de madeira do estoque mensal
+    const mesesPeriodo: string[] = (() => {
+      if (pp==='mes') return [ini.slice(0,7)]
+      if (pp==='3meses') return [0,1,2].map(d => new Date(agora.getFullYear(), agora.getMonth()-d, 1).toISOString().slice(0,7))
+      // ano: jan..mês atual
+      return Array.from({length: agora.getMonth()+1}, (_,m)=> `${agora.getFullYear()}-${String(m+1).padStart(2,'0')}`)
+    })()
     try {
-      const [{ data: bills }, { data: ccs }, { data: wood }, { data: prod }] = await Promise.all([
+      const [{ data: bills }, { data: ccs }, { data: estMad }] = await Promise.all([
         supabase.from('accounts_payable').select('valor,centro_custo_id,due_date').gte('due_date', ini).lte('due_date', fim),
         supabase.from('cost_centers').select('id,codigo,descricao'),
-        supabase.from('wood_entries').select('volume_m3,total_value,data_entrada').gte('data_entrada', ini).lte('data_entrada', fim),
-        supabase.from('production_records').select('tank_m3,prod_date').gte('prod_date', ini).lte('prod_date', fim),
+        // Custo médio MÓVEL oficial (mesma fonte da Produção/Gerencial) — em toneladas, campo obrigatório
+        supabase.from('estoque_madeira_mensal').select('mes,custo_materia_prima').in('mes', mesesPeriodo),
       ])
       const map: Record<string,{nome:string;valor:number}> = {}
       ;(bills||[]).forEach((b:any)=>{
@@ -63,12 +89,9 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         if (!map[k]) map[k] = {nome:k, valor:0}
         map[k].valor += parseFloat(b.valor)||0
       })
-      // Custo da MADEIRA CONSUMIDA na produção = tanque processado × custo médio do m³ comprado
-      const woodM3  = (wood||[]).reduce((s:number,w:any)=>s+(parseFloat(w.volume_m3)||0),0)
-      const woodVal = (wood||[]).reduce((s:number,w:any)=>s+(parseFloat(w.total_value)||0),0)
-      const custoMedioM3 = woodM3>0 ? woodVal/woodM3 : 0
-      const tankProd = (prod||[]).reduce((s:number,p:any)=>s+(parseFloat(p.tank_m3)||0),0)
-      const custoMadeira = tankProd * custoMedioM3
+      // Custo da MADEIRA CONSUMIDA na produção = soma do custo_materia_prima (custo médio móvel × toneladas consumidas)
+      // dos meses do período. Fonte única e correta — não recalcula por m³ (campo opcional/vazio).
+      const custoMadeira = (estMad||[]).reduce((s:number,e:any)=>s+(parseFloat(e.custo_materia_prima)||0),0)
       const rows = Object.values(map).sort((a,b)=>b.valor-a.valor)  // despesas (todas)
       if (custoMadeira > 0) {
         rows.unshift({ nome:'🪵 Madeira (matéria-prima)', valor: custoMadeira } as any)
@@ -579,6 +602,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         {data.avgOEE&&data.avgOEE!=='—'&&<KpiTech icon="⚙️" label="OEE Médio" valor={`${data.avgOEE}%`} cor="#a78bfa" />}
         {data.woodM3&&parseFloat(data.woodM3)>0&&<KpiTech icon="🪵" label="Madeira/mês" valor={`${data.woodM3}m³`} cor="#2fa89a" />}
         {data.salesOpen>0&&<KpiTech icon="🛒" label="Pedidos abertos" valor={data.salesOpen} cor="#eab308" onClick={()=>onNavigate('sales')} />}
+        {madStock&&madStock.tons>0&&<KpiTech icon="🌲" label={madStock.dias!=null?`Estoque madeira · ${madStock.dias}d`:'Estoque madeira'} valor={`${madStock.tons.toLocaleString('pt-BR',{maximumFractionDigits:0})} t`} cor={madStock.dias!=null&&madStock.dias<15?'#ef4444':madStock.dias!=null&&madStock.dias<30?'#eab308':'#2fa89a'} />}
         {data.avgAudit&&<KpiTech icon="📊" label="Score Auditoria" valor={`${data.avgAudit}%`} cor={data.avgAudit>=80?'#22c55e':data.avgAudit>=60?'#eab308':'#ef4444'} />}
       </div>
       )}
