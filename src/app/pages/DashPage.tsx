@@ -98,7 +98,6 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
     setCcLoading(true)
     const agora = new Date()
     let ini: string
-    const fim = agora.toISOString().slice(0,10)
     if (pp==='mes')      ini = new Date(agora.getFullYear(), agora.getMonth(), 1).toISOString().slice(0,10)
     else if (pp==='3meses') ini = new Date(agora.getFullYear(), agora.getMonth()-2, 1).toISOString().slice(0,10)
     else                 ini = new Date(agora.getFullYear(), 0, 1).toISOString().slice(0,10)
@@ -110,27 +109,25 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
       return Array.from({length: agora.getMonth()+1}, (_,m)=> `${agora.getFullYear()}-${String(m+1).padStart(2,'0')}`)
     })()
     try {
-      const [{ data: bills }, { data: ccs }, { data: estMad }] = await Promise.all([
-        supabase.from('accounts_payable').select('valor,centro_custo_id,due_date').gte('due_date', ini).lte('due_date', fim),
-        supabase.from('cost_centers').select('id,codigo,descricao'),
-        // Custo médio MÓVEL oficial (mesma fonte da Produção/Gerencial) — em toneladas, campo obrigatório
-        supabase.from('estoque_madeira_mensal').select('mes,custo_materia_prima').in('mes', mesesPeriodo),
-      ])
-      const map: Record<string,{nome:string;valor:number}> = {}
-      ;(bills||[]).forEach((b:any)=>{
-        const cc = (ccs||[]).find((x:any)=>x.id===b.centro_custo_id)
-        const k = cc ? `${cc.codigo} - ${cc.descricao}` : 'Sem centro'
-        if (!map[k]) map[k] = {nome:k, valor:0}
-        map[k].valor += parseFloat(b.valor)||0
-      })
-      // Custo da MADEIRA CONSUMIDA na produção = soma do custo_materia_prima (custo médio móvel × toneladas consumidas)
-      // dos meses do período. Fonte única e correta — não recalcula por m³ (campo opcional/vazio).
-      const custoMadeira = (estMad||[]).reduce((s:number,e:any)=>s+(parseFloat(e.custo_materia_prima)||0),0)
-      const rows = Object.values(map).sort((a,b)=>b.valor-a.valor)  // despesas (todas)
-      if (custoMadeira > 0) {
-        rows.unshift({ nome:'🪵 Madeira (matéria-prima)', valor: custoMadeira } as any)
-        rows.sort((a:any,b:any)=>b.valor-a.valor)
-      }
+      // FONTE ÚNICA: a mesma view do Gerencial e do card Custo/m³ (v_custo_m3_mensal).
+      // Assim o TOTAL deste card bate exatamente com "Despesas totais" do custo/m³.
+      // A view já inclui contas a pagar + despesas fixas + combustível de máquina + madeira.
+      const { data: cm } = await supabase.from('v_custo_m3_mensal').select('*').in('mes', mesesPeriodo)
+      const S = (c:string)=> (cm||[]).reduce((s:number,x:any)=>s+(parseFloat(x[c])||0),0)
+      const cats: {nome:string; valor:number}[] = [
+        { nome:'🪵 Madeira (matéria-prima)', valor:S('custo_materia_prima') },
+        { nome:'👷 Mão de obra',             valor:S('custo_mao_obra') },
+        { nome:'🔧 Manutenção',              valor:S('custo_manutencao') },
+        { nome:'⚡ Energia',                 valor:S('custo_energia') },
+        { nome:'🔥 Caldeira',                valor:S('custo_caldeira') },
+        { nome:'⛽ Combustível',             valor:S('custo_combustivel') },
+        { nome:'🏗️ Máquinas',               valor:S('custo_maquinas') },
+        { nome:'🧾 Administrativo',          valor:S('custo_administrativo') },
+        { nome:'📦 Diversas',                valor:S('custo_diversas') },
+        { nome:'🏢 Fixos adm.',              valor:S('custo_fixos_adm') },
+        { nome:'🛠️ Melhorias',              valor:S('custo_melhorias') },
+      ]
+      const rows = cats.filter(c=>c.valor>0).sort((a,b)=>b.valor-a.valor)
       setCcData(prev => ({ ...prev, [pp]: rows }))
     } catch (e:any) { console.warn('loadCentroCusto:', e?.message) }
     setCcLoading(false)
