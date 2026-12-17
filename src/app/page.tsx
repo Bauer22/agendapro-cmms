@@ -378,8 +378,8 @@ export default function App() {
   const GRUPOS: { id:string; label:string; icon:string; filhos:Page[] }[] = [
     { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','maint','pm','manut_hor','downtime','epi','qr'] as Page[] },
     { id:'g_chk',    label:'Checklist',  icon:'✅', filhos:['chk_fill','chk_config','chk_perm','chk_dash'] as Page[] },
-    { id:'g_prod',   label:'Produção',   icon:'🏭', filhos:['production','wood','estoque','romlamina'] as Page[] },
-    { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','pdv','reports'] as Page[] },
+    { id:'g_prod',   label:'Produção',   icon:'🏭', filhos:['production','estoque'] as Page[] },
+    { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','pdv','reports','wood','romlamina'] as Page[] },
     { id:'g_fin',    label:'Financeiro', icon:'💰', filhos:['finance','fluxo'] as Page[] },
     { id:'g_cad',    label:'Cadastros',  icon:'👥', filhos:['cad_clientes','cad_fornecedores','cad_transp','cad_motoristas','cad_veiculos','cadastros'] as Page[] },
     { id:'g_log',    label:'Logística',  icon:'🚚', filhos:['transportadora','frete','fuel'] as Page[] },
