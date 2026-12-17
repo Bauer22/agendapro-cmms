@@ -51,6 +51,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
   const [preench, setPreench] = useState<Preench[]>([])
   const [ocorr, setOcorr]     = useState<Ocorr[]>([])
   const [resumoMaq, setResumoMaq] = useState<any[]>([])
+  const [litrosPorOleo, setLitrosPorOleo] = useState<Record<string,number>>({})  // total de litros por tipo de óleo
   const [modalRepos, setModalRepos] = useState(false)
   const [repos, setRepos] = useState<any>({ tipo:'oleo', quantidade:1 })  // form de reposição/troca
   const [savingRepos, setSavingRepos] = useState(false)
@@ -208,8 +209,18 @@ export default function ChecklistDashPage({ profile, can }: Props) {
 
       // reposições/trocas lançadas manualmente no painel (óleo em litros, mangueira, filtro)
       const { data: reposDet } = await supabase.from('checklist_reposicoes')
-        .select('machine_nome,tipo,litros,quantidade,data')
+        .select('machine_nome,tipo,subtipo,litros,quantidade,data')
         .gte('data', de).lte('data', ate)
+
+      // total de litros por tipo de óleo (bloco abaixo da tabela)
+      const porOleo: Record<string,number> = {}
+      ;(reposDet||[]).forEach((rp:any)=>{
+        if (rp.tipo==='oleo') {
+          const k = rp.subtipo || 'outro'
+          porOleo[k] = (porOleo[k]||0) + (Number(rp.litros)||0)
+        }
+      })
+      setLitrosPorOleo(porOleo)
 
       // monta o resumo
       const R: Record<string, any> = {}
@@ -250,6 +261,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
   // registra reposição/troca (óleo em litros, mangueira, filtro) para a máquina
   async function salvarReposicao() {
     if (!repos.machine_id) { toast.error('Selecione a máquina'); return }
+    if (repos.tipo==='oleo' && !repos.subtipo) { toast.error('Selecione o tipo de óleo'); return }
     if (repos.tipo==='oleo' && !(Number(repos.litros)>0)) { toast.error('Informe os litros'); return }
     setSavingRepos(true)
     const maq = maqList.find((m:any)=>m.id===repos.machine_id)
@@ -258,6 +270,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
       machine_id: repos.machine_id,
       machine_nome: maq?.name || '—',
       tipo: repos.tipo,
+      subtipo: repos.tipo==='oleo' ? (repos.subtipo||null) : null,
       litros: repos.tipo==='oleo' ? Number(repos.litros)||0 : null,
       quantidade: (repos.tipo==='mangueira'||repos.tipo==='filtro') ? (Number(repos.quantidade)||1) : 1,
       observacao: repos.observacao || null,
@@ -393,6 +406,32 @@ export default function ChecklistDashPage({ profile, can }: Props) {
               </tbody>
             </table>
           </div>
+
+          {/* ── Litros repostos por tipo de óleo (no período) ── */}
+          {(() => {
+            const LBL: Record<string,string> = { '15w40':'🛢️ Motor 15W40', 'hidraulico68':'🛢️ Hidráulico 68', 'dot4':'🛢️ Freio DOT4', 'torque10w30':'🛢️ Torque 10W30', 'outro':'🛢️ Outro' }
+            const ORD = ['15w40','hidraulico68','dot4','torque10w30','outro']
+            const itens = ORD.filter(k=> (litrosPorOleo[k]||0) > 0)
+            const totalGeral = Object.values(litrosPorOleo).reduce((s,v)=>s+v,0)
+            if (!itens.length) return null
+            return (
+              <div style={{marginTop:'14px'}}>
+                <div style={{fontSize:'11px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'8px'}}>Litros de óleo repostos no período — por tipo</div>
+                <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:'8px'}}>
+                  {itens.map(k=>(
+                    <div key={k} style={{padding:'10px 12px',borderRadius:'12px',background:'var(--s1)',border:'1px solid var(--bd)'}}>
+                      <div style={{fontSize:'11px',color:'var(--t3)',fontWeight:700}}>{LBL[k]}</div>
+                      <div style={{fontSize:'18px',fontWeight:800,color:'#3b82f6',marginTop:'2px'}}>{litrosPorOleo[k].toFixed(1)} L</div>
+                    </div>
+                  ))}
+                  <div style={{padding:'10px 12px',borderRadius:'12px',background:'rgba(59,130,246,.08)',border:'1px solid #3b82f6'}}>
+                    <div style={{fontSize:'11px',color:'var(--t3)',fontWeight:700}}>TOTAL</div>
+                    <div style={{fontSize:'18px',fontWeight:800,color:'#3b82f6',marginTop:'2px'}}>{totalGeral.toFixed(1)} L</div>
+                  </div>
+                </div>
+              </div>
+            )
+          })()}
         </div>
       )}
 
@@ -704,11 +743,23 @@ export default function ChecklistDashPage({ profile, can }: Props) {
             </div>
           </div>
           {repos.tipo==='oleo' ? (
+            <>
+            <div>
+              <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Tipo de óleo</label>
+              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}}>
+                {([['15w40','Motor 15W40'],['hidraulico68','Hidráulico 68'],['dot4','Freio DOT4'],['torque10w30','Torque 10W30']] as const).map(([v,l])=>(
+                  <button key={v} onClick={()=>setRepos((r:any)=>({...r,subtipo:v}))}
+                    style={{padding:'8px',borderRadius:'8px',fontSize:'12px',fontWeight:700,cursor:'pointer',
+                      background:repos.subtipo===v?'#3b82f6':'transparent',color:repos.subtipo===v?'#fff':'var(--t2)',border:`1px solid ${repos.subtipo===v?'#3b82f6':'var(--bd)'}`}}>{l}</button>
+                ))}
+              </div>
+            </div>
             <div>
               <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Litros repostos</label>
               <input type="number" inputMode="decimal" step="0.1" value={repos.litros||''} onChange={e=>setRepos((r:any)=>({...r,litros:e.target.value}))}
                 placeholder="Ex.: 12,5" style={{width:'100%',padding:'10px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)',color:'var(--t1)',fontSize:'13px'}}/>
             </div>
+            </>
           ) : (repos.tipo==='mangueira'||repos.tipo==='filtro') ? (
             <div>
               <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Quantidade (peças)</label>
