@@ -129,10 +129,11 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     const cid = profile?.company_id||null
     const CONV = 1.4
     try {
-      // só sincroniza dias já fechados (dias abertos entram ao Fechar dia)
+      // sincroniza sempre que o dia TEM cabeçalho (producao_dia existe) — mesmo reaberto,
+      // para o Relatório/Produção-mês refletir a edição na hora, sem precisar fechar de novo.
       const { data: cabDia } = await supabase.from('producao_dia')
         .select('tanque_m3,sobra_m3,madeira,fechado').eq('dia',diaAlvo).maybeSingle()
-      if (!cabDia?.fechado) return
+      if (!cabDia) return   // sem cabeçalho = dia nunca lançado; nada a sincronizar
       const { data: pks } = await supabase.from('producao_pacotes')
         .select('categoria,volume_m3').eq('dia',diaAlvo)
       const produzido = (pks||[]).reduce((s:number,p:any)=>s+volDesc(p),0)
