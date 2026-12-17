@@ -19,12 +19,41 @@ export default function TasksPage({ profile, can }: Props) {
   const [saving, setSaving] = useState(false)
   const [editing, setEdit]  = useState<Partial<Task>>({})
   const [fPrio, setFPrio]   = useState('')
+  const [scope, setScope]   = useState<'minhas'|'todas'>('minhas')  // agenda: só minhas × de todos
+  const [rolou, setRolou]   = useState(false)                        // já rodou o reagendamento nesta sessão
   const { confirm, dialog } = useConfirm()
 
-  useEffect(() => { load(); loadUsers() }, [date])
+  // admin/gestor pode ver a agenda de todos; demais veem só as próprias
+  const podeVerTodas = can('users') || can('tasks:all')
+
+  useEffect(() => { load(); loadUsers() }, [date, scope])
+
+  // Reagendamento automático: tarefas NÃO concluídas de dias anteriores são
+  // puxadas para HOJE (atualiza date; preserva a data de origem em original_date).
+  // Roda uma vez por sessão, só quando o quadro está no dia de hoje.
+  async function reagendarAtrasadas() {
+    if (rolou) return
+    setRolou(true)
+    const hoje = td()
+    const { data: atrasadas } = await supabase.from('tasks')
+      .select('id,date,original_date').eq('done', false).lt('date', hoje)
+    if (atrasadas && atrasadas.length) {
+      for (const t of atrasadas as any[]) {
+        await supabase.from('tasks').update({
+          date: hoje,
+          original_date: t.original_date || t.date,   // guarda a 1ª data só na primeira vez
+        }).eq('id', t.id)
+      }
+    }
+  }
 
   async function load() {
-    const { data } = await supabase.from('tasks').select('*').eq('date', date).order('created_at',{ascending:false})
+    // ao abrir/entrar no dia de hoje, puxa as atrasadas antes de listar
+    if (date === td()) await reagendarAtrasadas()
+    let q = supabase.from('tasks').select('*').eq('date', date)
+    // escopo: só minhas tarefas (padrão) ou de todos (gestor)
+    if (!(scope === 'todas' && podeVerTodas) && profile?.id) q = q.eq('owner_id', profile.id)
+    const { data } = await q.order('created_at',{ascending:false})
     let list = data || []
     if (fPrio) list = list.filter((t:Task) => t.priority === fPrio)
     list.sort((a:Task,b:Task) => { if(a.done!==b.done) return a.done?1:-1; const pw:any={high:0,medium:1,low:2}; return pw[a.priority]-pw[b.priority] })
@@ -36,7 +65,15 @@ export default function TasksPage({ profile, can }: Props) {
     setUsers(data||[])
   }
 
-  function openNew() { setEdit({ date, priority:'medium', done:false }); setModal(true) }
+  // dias de atraso de uma tarefa (0 = em dia). Usa original_date quando existe.
+  function diasAtraso(t:any): number {
+    const orig = t.original_date || t.date
+    if (!orig || t.done) return 0
+    const d0 = new Date(orig+'T00:00:00'), hj = new Date(td()+'T00:00:00')
+    return Math.max(0, Math.round((hj.getTime()-d0.getTime())/86400000))
+  }
+
+  function openNew() { setEdit({ date, priority:'medium', done:false, owner_id: profile?.id }); setModal(true) }
   function openEdit(t: Task) { setEdit({...t}); setModal(true) }
 
   async function toggle(t: Task) {
@@ -94,6 +131,19 @@ export default function TasksPage({ profile, can }: Props) {
         ))}
       </div>
 
+      {/* Escopo da agenda: Minhas × Todas (Todas só p/ gestor) */}
+      {podeVerTodas && (
+        <div className="flex gap-1.5 mb-2">
+          {([['minhas','👤 Minhas'],['todas','👥 Todas']] as const).map(([v,l])=>(
+            <button key={v} onClick={()=>setScope(v)}
+              className="flex-1 py-2 rounded-xl text-xs font-bold cursor-pointer border"
+              style={{background:scope===v?'var(--cy)':'transparent',color:scope===v?'#fff':'var(--t2)',borderColor:scope===v?'var(--cy)':'var(--bd)',fontFamily:'Sora,system-ui,sans-serif'}}>
+              {l}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="flex gap-2 mb-2">
         <select value={fPrio} onChange={e=>{setFPrio(e.target.value);load()}} className="flex-1 rounded-xl px-3 py-2 text-xs outline-none" style={{background:'var(--s1)',border:'1px solid var(--bd)',color:'var(--t1)',fontFamily:'Sora,system-ui,sans-serif',WebkitAppearance:'none'}}>
           <option value="">Todas prioridades</option>
@@ -112,10 +162,15 @@ export default function TasksPage({ profile, can }: Props) {
               </button>
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-semibold" style={{textDecoration:t.done?'line-through':''}}>{t.title}</div>
-                <div className="text-xs mt-0.5 flex items-center gap-1.5" style={{color:'var(--t2)'}}>
+                <div className="text-xs mt-0.5 flex items-center gap-1.5 flex-wrap" style={{color:'var(--t2)'}}>
                   <span className="font-bold" style={{color:PRIO_C[t.priority]}}>{PRIO_L[t.priority]}</span>
                   {t.time && <span>⏰ {t.time}</span>}
                   {t.owner_name && <span>👤 {t.owner_name}</span>}
+                  {diasAtraso(t) > 0 && (
+                    <span className="font-bold" style={{color:'var(--rd)',border:'1px solid var(--rd)',borderRadius:'5px',padding:'0 5px'}}>
+                      ⚠️ atrasada {diasAtraso(t)}d
+                    </span>
+                  )}
                 </div>
               </div>
               {can('tasks') && (
