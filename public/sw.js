@@ -3,7 +3,7 @@
 // e os clientes recarregam sozinhos. Os arquivos JS/CSS do app NUNCA ficam
 // presos em cache antigo (sempre buscados da rede quando online).
 
-const SW_VERSION = 'v3-2026-12-15'            // << troque a cada publicação importante
+const SW_VERSION = 'v4-2026-12-17'            // << troque a cada publicação importante
 const CACHE_NAME = 'industrial8-' + SW_VERSION
 const OFFLINE_URL = '/'
 
@@ -36,6 +36,31 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
+})
+
+// ── PUSH: recebe a notificação enviada pela Edge Function e mostra no aparelho ──
+self.addEventListener('push', (event) => {
+  let d = { title: 'Industrial8', body: 'Nova atualização' }
+  try { if (event.data) d = { ...d, ...event.data.json() } } catch (e) {}
+  event.waitUntil(
+    self.registration.showNotification(d.title, {
+      body: d.body,
+      tag: d.tag || 'industrial8',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: { url: '/' },
+    })
+  )
+})
+
+// ao tocar na notificação, abre/foca o app
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    for (const c of all) { if ('focus' in c) return c.focus() }
+    if (self.clients.openWindow) return self.clients.openWindow('/')
+  })())
 })
 
 self.addEventListener('fetch', (event) => {
