@@ -10,6 +10,17 @@ interface Props { profile: UserProfile|null; can:(p:string)=>boolean; onNavigate
 
 const money = (v:number) => `R$ ${(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}`
 
+// Conta OS concluídas DENTRO do período [ini, fim]. Usa a data de fechamento
+// se a OS tiver (close_date/closed_at/done_date/completed_date); senão cai para
+// open_date. Tolerante: funciona exista ou não a coluna de fechamento.
+function contarConcluidas(osList:any[], ini:string, fim:string){
+  return osList.filter((o:any)=>{
+    if (o.status!=='done') return false
+    const d = o.close_date || o.closed_at || o.done_date || o.completed_date || o.data_conclusao || o.open_date
+    return d && d>=ini && d<=fim
+  }).length
+}
+
 export default function DashPage({ profile, can, onNavigate }: Props) {
   // ── Visibilidade por cargo no Início (dados sigilosos) ──
   // Financeiro (faturamento, despesas, resultado, centro de custo): só admin/superadmin.
@@ -229,7 +240,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         setData({
           osOpen:     osList.filter((o:any)=>o.status==='open').length,
           osProgress: osList.filter((o:any)=>o.status==='progress').length,
-          osDone:     osList.filter((o:any)=>o.status==='done').length,
+          osDone:     contarConcluidas(osList, new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0,10), today),  // concluídas no mês atual
           osOverdue:  osList.filter((o:any)=>o.due_date&&o.due_date<today&&o.status!=='done'&&o.status!=='cancelled').length,
           machines:   machList.length,
           openDowntime:(downtime.data||[]).length,
@@ -426,7 +437,7 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         comp,
         osOpen:     osList.filter((o:any)=>o.status==='open').length,
         osProgress: osList.filter((o:any)=>o.status==='progress').length,
-        osDone:     osList.filter((o:any)=>o.status==='done').length,
+        osDone:     contarConcluidas(osList, monthStart, rangeEnd),   // concluídas NO período
         osOverdue:  osList.filter((o:any)=>o.due_date&&o.due_date<today&&o.status!=='done'&&o.status!=='cancelled').length,
         machines:   machList.length,
         openDowntime:(downtime.data||[]).length,
