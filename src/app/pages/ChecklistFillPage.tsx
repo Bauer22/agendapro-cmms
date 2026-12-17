@@ -283,6 +283,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   // Reposição de óleo / troca de mangueira — SEPARADO do checklist (carregadeiras etc.)
   async function salvarReposicao() {
     if (!repos.machine_id) { toast.error('Selecione a máquina'); return }
+    if (repos.tipo==='oleo' && !repos.subtipo) { toast.error('Selecione o tipo de óleo'); return }
     if (repos.tipo==='oleo' && !(Number(repos.litros)>0)) { toast.error('Informe os litros'); return }
     setSavingRepos(true)
     const maq = machines.find((m:any)=>m.id===repos.machine_id)
@@ -291,6 +292,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       machine_id: repos.machine_id,
       machine_nome: maq?.name || '—',
       tipo: repos.tipo,
+      subtipo: repos.tipo==='oleo' ? (repos.subtipo||null) : null,
       litros: repos.tipo==='oleo' ? Number(repos.litros)||0 : null,
       quantidade: (repos.tipo==='mangueira'||repos.tipo==='filtro') ? (Number(repos.quantidade)||1) : 1,
       observacao: repos.observacao || null,
@@ -785,11 +787,23 @@ export default function ChecklistFillPage({ profile, can }: Props) {
                   </div>
                 </div>
                 {repos.tipo==='oleo' ? (
+                  <>
+                  <div>
+                    <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Tipo de óleo</label>
+                    <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}}>
+                      {([['15w40','Motor 15W40'],['hidraulico68','Hidráulico 68'],['dot4','Freio DOT4'],['torque10w30','Torque 10W30']] as const).map(([v,l])=>(
+                        <button key={v} onClick={()=>setRepos((r:any)=>({...r,subtipo:v}))}
+                          style={{padding:'10px',borderRadius:'10px',fontSize:'13px',fontWeight:700,cursor:'pointer',
+                            background:repos.subtipo===v?'#3b82f6':'transparent',color:repos.subtipo===v?'#fff':'var(--t2)',border:`1px solid ${repos.subtipo===v?'#3b82f6':'var(--bd)'}`}}>{l}</button>
+                      ))}
+                    </div>
+                  </div>
                   <div>
                     <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Litros repostos</label>
                     <input type="number" inputMode="decimal" step="0.1" value={repos.litros||''} onChange={e=>setRepos((r:any)=>({...r,litros:e.target.value}))}
                       placeholder="Ex.: 8,5" style={{width:'100%',padding:'12px',borderRadius:'10px',background:'var(--bg2)',border:'1px solid var(--bd)',color:'var(--t1)',fontSize:'16px'}}/>
                   </div>
+                  </>
                 ) : (
                   <div>
                     <label style={{fontSize:'12px',fontWeight:700,color:'var(--t2)',display:'block',marginBottom:'4px'}}>Quantidade (peças)</label>
