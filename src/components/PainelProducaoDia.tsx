@@ -139,6 +139,7 @@ export default function PainelProducaoDia() {
     const idxSel = selDia ? dados.findIndex(d=>d.dia===selDia) : dados.length-1
     const COLW = 52, GAP = 6
     return (
+      <>
       <div ref={scrollRef} style={{overflowX:'auto',overflowY:'hidden',WebkitOverflowScrolling:'touch',
         scrollbarWidth:'thin',paddingBottom:'4px'}}>
         <div style={{width:'max-content', minWidth:'100%'}}>
@@ -165,20 +166,15 @@ export default function PainelProducaoDia() {
               )
             })}
           </div>
-          {/* Detalhamento logo ABAIXO da barra selecionada, dentro do gráfico */}
-          {renderDetalhe && idxSel>=0 && (
-            <div style={{display:'flex',marginTop:'2px'}}>
-              <div style={{flex:'0 0 auto', width:`${idxSel*(COLW+GAP)}px`}} />
-              <div style={{position:'relative'}}>
-                {/* seta apontando para a barra */}
-                <div style={{width:0,height:0,borderLeft:'7px solid transparent',borderRight:'7px solid transparent',
-                  borderBottom:`7px solid ${cor}`, marginLeft:`${(COLW-14)/2}px`}} />
-                {renderDetalhe(selDia || dados[idxSel]?.dia)}
-              </div>
-            </div>
-          )}
         </div>
       </div>
+      {/* Detalhamento FORA do scroll horizontal (largura total, não corta no celular) */}
+      {renderDetalhe && idxSel>=0 && (
+        <div style={{marginTop:'8px'}}>
+          {renderDetalhe(selDia || dados[idxSel]?.dia)}
+        </div>
+      )}
+      </>
     )
   }
 
@@ -234,7 +230,7 @@ export default function PainelProducaoDia() {
             .sort((a,b)=> (ORD[a.tipo]??9)-(ORD[b.tipo]??9) || (Number(a.esp)||0)-(Number(b.esp)||0))
           const rot = dia ? dia.split('-').reverse().join('/') : ''
           return (
-            <div style={{padding:'9px 11px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)',width:'max-content',maxWidth:'min(92vw,640px)'}}>
+            <div style={{padding:'9px 11px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)',width:'100%'}}>
               <div style={{fontSize:'9px',fontWeight:800,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'7px'}}>Produzido por tipo — {rot}</div>
               {linhas.length===0 ? (
                 <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem produção lançada neste dia.</div>
