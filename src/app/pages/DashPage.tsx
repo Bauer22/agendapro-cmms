@@ -50,9 +50,11 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
     else if (pp==='3meses') ini = new Date(agora.getFullYear(), agora.getMonth()-2, 1).toISOString().slice(0,10)
     else                 ini = new Date(agora.getFullYear(), 0, 1).toISOString().slice(0,10)
     try {
-      const [{ data: bills }, { data: ccs }] = await Promise.all([
+      const [{ data: bills }, { data: ccs }, { data: wood }, { data: prod }] = await Promise.all([
         supabase.from('accounts_payable').select('valor,centro_custo_id,due_date').gte('due_date', ini).lte('due_date', fim),
         supabase.from('cost_centers').select('id,codigo,descricao'),
+        supabase.from('wood_entries').select('volume_m3,total_value,data_entrada').gte('data_entrada', ini).lte('data_entrada', fim),
+        supabase.from('production_records').select('tank_m3,prod_date').gte('prod_date', ini).lte('prod_date', fim),
       ])
       const map: Record<string,{nome:string;valor:number}> = {}
       ;(bills||[]).forEach((b:any)=>{
@@ -61,7 +63,17 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         if (!map[k]) map[k] = {nome:k, valor:0}
         map[k].valor += parseFloat(b.valor)||0
       })
-      const rows = Object.values(map).sort((a,b)=>b.valor-a.valor)  // TODAS (sem slice)
+      // Custo da MADEIRA CONSUMIDA na produção = tanque processado × custo médio do m³ comprado
+      const woodM3  = (wood||[]).reduce((s:number,w:any)=>s+(parseFloat(w.volume_m3)||0),0)
+      const woodVal = (wood||[]).reduce((s:number,w:any)=>s+(parseFloat(w.total_value)||0),0)
+      const custoMedioM3 = woodM3>0 ? woodVal/woodM3 : 0
+      const tankProd = (prod||[]).reduce((s:number,p:any)=>s+(parseFloat(p.tank_m3)||0),0)
+      const custoMadeira = tankProd * custoMedioM3
+      const rows = Object.values(map).sort((a,b)=>b.valor-a.valor)  // despesas (todas)
+      if (custoMadeira > 0) {
+        rows.unshift({ nome:'🪵 Madeira (matéria-prima)', valor: custoMadeira } as any)
+        rows.sort((a:any,b:any)=>b.valor-a.valor)
+      }
       setCcData(prev => ({ ...prev, [pp]: rows }))
     } catch (e:any) { console.warn('loadCentroCusto:', e?.message) }
     setCcLoading(false)
