@@ -451,7 +451,7 @@ export default function App() {
       <ConnectionBanner />
       {/* HEADER */}
       <style>{`@keyframes hdrGearSpin { to { transform: rotate(360deg) } }`}</style>
-      <header className="flex-shrink-0" style={{paddingTop:'var(--sat)',background:'var(--s1)',borderBottom:'1px solid var(--bd)',zIndex:50,boxShadow:'0 2px 16px -6px rgba(0,0,0,.12)'}}>
+      <header className="flex-shrink-0" style={{paddingTop:'var(--sat)',background:'var(--s1)',borderBottom:'1px solid var(--bd)',zIndex:50}}>
         {/* Teal top line */}
         <div style={{height:'2px',background:'linear-gradient(90deg,transparent,var(--cy),var(--cy2),var(--cy),transparent)',position:'absolute',top:0,left:0,right:0}}/>
         <div className="h-14 flex items-center justify-between px-3" style={{marginTop:'2px'}}>
@@ -495,7 +495,7 @@ export default function App() {
       </header>
 
       {/* NAV */}
-      <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s1)',borderBottom:'1px solid var(--bd)',scrollbarWidth:'thin',scrollbarColor:'rgba(47,168,154,.5) transparent',gap:'3px',padding:'7px 8px',boxShadow:'0 4px 16px -10px rgba(0,0,0,.25)',justifyContent:'safe center'}}>
+      <nav className="nav-scroll flex-shrink-0 flex overflow-x-auto" style={{background:'var(--s1)',borderBottom:'1px solid var(--bd)',scrollbarWidth:'thin',scrollbarColor:'rgba(47,168,154,.5) transparent',gap:'3px',padding:'7px 8px',justifyContent:'safe center'}}>
         <style>{`
           .nav-scroll::-webkit-scrollbar{height:7px}
           .nav-scroll::-webkit-scrollbar-track{background:transparent}
