@@ -372,16 +372,20 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
         const iniAtual = new Date(ref.getFullYear(), ref.getMonth(), 1).toISOString().slice(0,10)
         const iniAnt   = new Date(ref.getFullYear(), ref.getMonth()-1, 1).toISOString().slice(0,10)
         const fimAnt   = new Date(ref.getFullYear(), ref.getMonth(), 0).toISOString().slice(0,10)
-        const [prodA, prodB, woodA, woodB] = await Promise.all([
+        const mesAtualStr = iniAtual.slice(0,7)   // 'YYYY-MM'
+        const mesAntStr   = iniAnt.slice(0,7)
+        const [prodA, prodB, estMadT] = await Promise.all([
           supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date', iniAtual).lte('prod_date', today),
           supabase.from('production_records').select('tank_m3,produced_m3').gte('prod_date', iniAnt).lte('prod_date', fimAnt),
-          supabase.from('wood_entries').select('total_value').gte('data_entrada', iniAtual).lte('data_entrada', today),
-          supabase.from('wood_entries').select('total_value').gte('data_entrada', iniAnt).lte('data_entrada', fimAnt),
+          // Custo da madeira CONSUMIDA (custo médio móvel) — fonte oficial, não a compra do mês.
+          // Usar compra ÷ produzido distorce quando compra ≠ consumo (ex.: comprou p/ estoque).
+          supabase.from('estoque_madeira_mensal').select('mes,custo_materia_prima').in('mes', [mesAtualStr, mesAntStr]),
         ])
         const sum = (arr:any[],c:string)=> (arr||[]).reduce((s:number,r:any)=>s+(parseFloat(r[c])||0),0)
         const prodAtual = sum(prodA.data||[],'produced_m3'), prodAnt = sum(prodB.data||[],'produced_m3')
         const tankAtual = sum(prodA.data||[],'tank_m3'),     tankAnt = sum(prodB.data||[],'tank_m3')
-        const woodAtual = sum(woodA.data||[],'total_value'), woodAnt = sum(woodB.data||[],'total_value')
+        const custoMadMes = (m:string)=> parseFloat((estMadT.data||[]).find((e:any)=>e.mes===m)?.custo_materia_prima)||0
+        const woodAtual = custoMadMes(mesAtualStr), woodAnt = custoMadMes(mesAntStr)
         const rendaAtual = prodAtual>0 ? tankAtual/prodAtual : 0, rendaAnt = prodAnt>0 ? tankAnt/prodAnt : 0
         const custoAtual = prodAtual>0 ? woodAtual/prodAtual : 0, custoAnt = prodAnt>0 ? woodAnt/prodAnt : 0
         const varpct = (a:number,b:number)=> b>0 ? ((a-b)/b*100) : (a>0?100:0)
