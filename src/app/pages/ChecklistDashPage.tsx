@@ -50,6 +50,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
   const [periodo, setPeriodo] = useState('hoje')
   const [preench, setPreench] = useState<Preench[]>([])
   const [ocorr, setOcorr]     = useState<Ocorr[]>([])
+  const [resumoMaq, setResumoMaq] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   // avaliação do supervisor
   const [modalAval, setModalAval] = useState<Preench|null>(null)
@@ -178,7 +179,55 @@ export default function ChecklistDashPage({ profile, can }: Props) {
       .gte('data', de).lte('data', ate)
       .order('created_at', { ascending:false })
     setOcorr((oc || []) as Ocorr[])
+
+    await carregarResumoMaquina(de, ate, lista, oc||[])
     setLoading(false)
+  }
+
+  // ═══ RESUMO POR MÁQUINA: manutenções, NC, reposição de óleo, trocas de óleo/filtro ═══
+  async function carregarResumoMaquina(de: string, ate: string, lista: Preench[], ocList: any[]) {
+    try {
+      const idsPre = lista.map(p=>p.id)
+      // respostas com nível/litros (reposição de óleo) do período
+      let respDet: any[] = []
+      if (idsPre.length) {
+        const { data } = await supabase.from('checklist_respostas')
+          .select('preenchimento_id,item_descricao,nivel,litros,reposto,status')
+          .in('preenchimento_id', idsPre)
+        respDet = data || []
+      }
+      const preById: Record<string,any> = {}; lista.forEach(p=>preById[p.id]=p)
+
+      // work_orders do período (manutenções) por máquina
+      const { data: wos } = await supabase.from('work_orders')
+        .select('machine_name,title,type,status,open_date')
+        .gte('open_date', de).lte('open_date', ate)
+
+      // monta o resumo
+      const R: Record<string, any> = {}
+      const get = (nome:string) => (R[nome] = R[nome] || { nome, checklists:0, nc:0, ocorr:0, litrosOleo:0, reposicoes:0, manut:0, trocaOleoFiltro:0 })
+
+      // checklists + NC por máquina
+      lista.forEach(p=>{ const r=get(p.machine_nome||'—'); r.checklists++; r.nc += (p.n_nao||0) })
+      // ocorrências por máquina
+      ;(ocList||[]).forEach((o:any)=>{ get(o.machine_nome||'—').ocorr++ })
+      // reposição de óleo (respostas com litros / reposto)
+      respDet.forEach((rd:any)=>{
+        const pre = preById[rd.preenchimento_id]; if(!pre) return
+        const r = get(pre.machine_nome||'—')
+        const lit = Number(rd.litros)||0
+        if (lit>0) { r.litrosOleo += lit; r.reposicoes++ }
+      })
+      // manutenções e trocas de óleo/filtro por máquina (work_orders)
+      ;(wos||[]).forEach((w:any)=>{
+        const r = get(w.machine_name||'—'); r.manut++
+        const t = `${w.title||''}`.toLowerCase()
+        if (t.includes('óleo')||t.includes('oleo')||t.includes('filtro')) r.trocaOleoFiltro++
+      })
+
+      const arr = Object.values(R).sort((a:any,b:any)=> (b.nc+b.ocorr+b.manut) - (a.nc+a.ocorr+a.manut))
+      setResumoMaq(arr)
+    } catch (e:any) { console.warn('carregarResumoMaquina:', e?.message) }
   }
 
   async function resolver(id: string, atual: boolean) {
@@ -264,6 +313,42 @@ export default function ChecklistDashPage({ profile, can }: Props) {
           ))}
         </div>
       </div>
+
+      {/* ── RESUMO POR MÁQUINA (controle de problemas e manutenção) ── */}
+      {resumoMaq.length>0 && (
+        <div style={{marginBottom:'22px'}}>
+          <div style={{fontWeight:700,fontSize:'14px',color:'var(--t1)',marginBottom:'4px'}}>🔧 Resumo por máquina — no período</div>
+          <div style={{fontSize:'11px',color:'var(--t3)',marginBottom:'10px'}}>Controle de não conformidades, ocorrências, reposição de óleo e manutenções (troca de óleo/filtro) por máquina.</div>
+          <div style={{overflowX:'auto'}}>
+            <table style={{width:'100%',borderCollapse:'collapse',minWidth:'640px',fontSize:'12px'}}>
+              <thead>
+                <tr style={{background:'var(--s1)'}}>
+                  {['Máquina','Checklists','Não conf.','Ocorrências','Repos. óleo','Litros óleo','Manutenções','Óleo/Filtro'].map((h,i)=>(
+                    <th key={i} style={{textAlign:i===0?'left':'center',padding:'8px 10px',fontSize:'10px',textTransform:'uppercase',letterSpacing:'.5px',color:'var(--t3)',borderBottom:'2px solid var(--bd)',whiteSpace:'nowrap'}}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {resumoMaq.map((m:any,i:number)=>{
+                  const problema = (m.nc+m.ocorr)>0
+                  return (
+                    <tr key={i} style={{borderBottom:'1px solid var(--bd)',background: problema?'rgba(239,68,68,.04)':'transparent'}}>
+                      <td style={{padding:'8px 10px',fontWeight:700,color:'var(--t1)'}}>{m.nome}</td>
+                      <td style={{textAlign:'center',color:'var(--t2)'}}>{m.checklists}</td>
+                      <td style={{textAlign:'center',fontWeight:800,color:m.nc>0?'#ef4444':'var(--t3)'}}>{m.nc||'—'}</td>
+                      <td style={{textAlign:'center',fontWeight:800,color:m.ocorr>0?'#f59e0b':'var(--t3)'}}>{m.ocorr||'—'}</td>
+                      <td style={{textAlign:'center',color:'var(--t2)'}}>{m.reposicoes||'—'}</td>
+                      <td style={{textAlign:'center',fontWeight:700,color:m.litrosOleo>0?'#3b82f6':'var(--t3)'}}>{m.litrosOleo>0?`${m.litrosOleo.toFixed(1)} L`:'—'}</td>
+                      <td style={{textAlign:'center',fontWeight:700,color:m.manut>0?'#a78bfa':'var(--t3)'}}>{m.manut||'—'}</td>
+                      <td style={{textAlign:'center',fontWeight:700,color:m.trocaOleoFiltro>0?'#22c55e':'var(--t3)'}}>{m.trocaOleoFiltro||'—'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* ── Recados recebidos dos operadores ── */}
       {recebidos.length>0 && (
