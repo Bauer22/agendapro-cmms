@@ -377,7 +377,7 @@ export default function App() {
   // Abas fora de qualquer grupo (ex: Início, Tarefas) ficam soltas no menu.
   const GRUPOS: { id:string; label:string; icon:string; filhos:Page[] }[] = [
     { id:'g_manut',  label:'Manutenção', icon:'🔧', filhos:['os','machines','maint','pm','manut_hor','downtime','epi','qr'] as Page[] },
-    { id:'g_chk',    label:'Checklist',  icon:'✅', filhos:['chk_fill','chk_config','chk_perm','chk_dash'] as Page[] },
+    { id:'g_chk',    label:'Checklist',  icon:'✅', filhos:['chk_dash','chk_fill','chk_config','chk_perm'] as Page[] },
     { id:'g_prod',   label:'Produção',   icon:'🏭', filhos:['production','estoque'] as Page[] },
     { id:'g_comerc', label:'Comercial',  icon:'🛒', filhos:['sales','pdv','reports','wood','romlamina'] as Page[] },
     { id:'g_fin',    label:'Financeiro', icon:'💰', filhos:['finance','fluxo'] as Page[] },
