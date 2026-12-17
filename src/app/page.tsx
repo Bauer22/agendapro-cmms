@@ -451,7 +451,7 @@ export default function App() {
       <ConnectionBanner />
       {/* HEADER */}
       <style>{`@keyframes hdrGearSpin { to { transform: rotate(360deg) } }`}</style>
-      <header className="flex-shrink-0" style={{paddingTop:'var(--sat)',background:'rgba(255,255,255,.82)',backdropFilter:'blur(20px)',borderBottom:'1px solid var(--bd)',zIndex:50,boxShadow:'0 2px 16px -6px rgba(0,0,0,.12)'}}>
+      <header className="flex-shrink-0" style={{paddingTop:'var(--sat)',background:'var(--s1)',borderBottom:'1px solid var(--bd)',zIndex:50,boxShadow:'0 2px 16px -6px rgba(0,0,0,.12)'}}>
         {/* Teal top line */}
         <div style={{height:'2px',background:'linear-gradient(90deg,transparent,var(--cy),var(--cy2),var(--cy),transparent)',position:'absolute',top:0,left:0,right:0}}/>
         <div className="h-14 flex items-center justify-between px-3" style={{marginTop:'2px'}}>
