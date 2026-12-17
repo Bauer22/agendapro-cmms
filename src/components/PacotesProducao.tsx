@@ -21,6 +21,29 @@ import type { UserProfile } from '@/types'
 const usaFolhas = (cat:string) => cat === 'capa' || cat === 'capinha'
 // volume do pacote já com o desconto do retalho (-10%) aplicado — para não dar furo no estoque
 const volDesc = (p:any) => { const m = Number(p.volume_m3)||0; return (p.categoria==='retalho') ? m*0.9 : m }
+
+// Busca TODOS os pacotes num intervalo, paginando em blocos de 1000 via .range().
+// Necessário porque o servidor PostgREST mantém teto de 1000 linhas por resposta mesmo
+// com .limit() maior — o que fazia dias do meio (ex.: 15) sumirem do Histórico quando
+// o período tinha mais de 1000 pacotes no total.
+async function fetchPacotesRange(cols:string, ini:string, fim:string){
+  const PAG = 1000
+  let desde = 0
+  const acc:any[] = []
+  for(;;){
+    const { data, error } = await supabase
+      .from('producao_pacotes')
+      .select(cols)
+      .gte('dia', ini).lte('dia', fim)
+      .order('dia', { ascending: true })
+      .range(desde, desde + PAG - 1)
+    if(error || !data || data.length===0) break
+    acc.push(...data)
+    if(data.length < PAG) break
+    desde += PAG
+  }
+  return acc
+}
 const m3fmt = (v:number) => (v||0).toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})
 // aceita vírgula OU ponto (o operador digita 2,6)
 const num = (v:any) => parseFloat(String(v==null?'':v).replace(',', '.')) || 0
@@ -66,7 +89,7 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     if (dias.length>0) {
       // busca por range (mais robusto que .in com formatos variados) + limit alto
       const ini = dias.reduce((a,b)=> a<b?a:b), fim = dias.reduce((a,b)=> a>b?a:b)
-      const { data: pk } = await supabase.from('producao_pacotes').select('dia,categoria,volume_m3').gte('dia',ini).lte('dia',fim+'T23:59:59').limit(50000)
+      const pk = await fetchPacotesRange('dia,categoria,volume_m3', ini, fim+'T23:59:59')
       ;(pk||[]).forEach((p:any)=>{ const k=d10(p.dia); const r = resumo[k]||{qtd:0,m3:0}; r.qtd++; r.m3+=volDesc(p); resumo[k]=r })
     }
     setHistorico((data||[]).map((d:any)=>{
