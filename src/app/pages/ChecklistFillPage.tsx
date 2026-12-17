@@ -35,6 +35,8 @@ export default function ChecklistFillPage({ profile, can }: Props) {
   const [ocorr, setOcorr]       = useState<Ocorrencia[]>([])
   const [turno, setTurno]       = useState('')
   const [obs, setObs]           = useState('')
+  const [horaMaquina, setHoraMaquina] = useState('')        // horímetro informado pelo operador
+  const [maqsHorimetro, setMaqsHorimetro] = useState<Set<string>>(new Set())  // máquinas que usam horímetro
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
   const [jaFeito, setJaFeito]   = useState<{id:string;hora:string}[]>([])
@@ -81,9 +83,12 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       company_id: pkt.company_id, machine_id: maq.id, machine_nome: maq.name,
       operador_id: pkt.operador_id, operador_nome: pkt.operador_nome,
       data: pkt.data, turno: turno||null, obs: obs||null,
+      hora_maquina: pkt.hora_maquina ?? null,
     }).select('id').single()
     if (e1) throw e1
     const preId = pre!.id
+    // atualiza horímetro da máquina (só se maior) e verifica preventiva
+    if (pkt.hora_maquina) await atualizarHorimetro(maq.id, pkt.hora_maquina)
 
     if (respArr.length) {
       const rows = respArr.map((r:any)=>{
@@ -197,9 +202,22 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       maqs.sort((a:any,b:any)=>String(a.name||'').localeCompare(String(b.name||'')))
     }
     setMachines(maqs)
+    // máquinas que usam horímetro (têm item de preventiva por hora) → mostram o campo hora-máquina
+    try {
+      const { data: mh } = await supabase.from('maint_horimetro').select('machine_id').eq('ativo', true)
+      setMaqsHorimetro(new Set((mh||[]).map((r:any)=>r.machine_id)))
+    } catch {}
     await loadRecados(maqs)
     await carregarMeusEnviados()
     setLoading(false)
+  }
+
+  // essa máquina usa horímetro (carregadeira/empilhadeira)?
+  function usaHorimetro(m: Machine|null): boolean {
+    if (!m) return false
+    if (maqsHorimetro.has(m.id)) return true
+    const n = String(m.name||'').toLowerCase()
+    return n.includes('carregadeira') || n.includes('empilhadeira')
   }
 
   // Recados direcionados a este operador: para ele, para uma máquina dele, ou gerais
@@ -268,7 +286,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
 
   async function abrir(m: Machine) {
     setSelMaq(m)
-    setOcorr([]); setTurno(''); setObs('')
+    setOcorr([]); setTurno(''); setObs(''); setHoraMaquina('')
     // itens ativos da máquina
     const { data: its } = await supabase
       .from('checklist_itens')
@@ -378,9 +396,26 @@ export default function ChecklistFillPage({ profile, can }: Props) {
       data: hoje(),
       maq: { id: selMaq!.id, name: selMaq!.name },
       turno, obs,
+      hora_maquina: horaMaquina ? parseFloat(String(horaMaquina).replace(',','.')) : null,
       respArr: Object.values(resp).map((r:any)=>({ ...r, _niv: isNivel(r.tipo) })),
       ocorr: ocorr.map(o=>({ ...o })),
     }
+  }
+
+  // Atualiza o horímetro da máquina (só se a hora informada for MAIOR que a atual)
+  // e dispara a verificação de preventiva por horímetro.
+  async function atualizarHorimetro(machineId: string, horas: number|null) {
+    if (!horas || horas<=0) return
+    try {
+      const { data: m } = await supabase.from('machines').select('current_hours').eq('id', machineId).single()
+      const atual = Number(m?.current_hours)||0
+      if (horas > atual) {
+        await supabase.from('machines').update({ current_hours: horas }).eq('id', machineId)
+        // verifica se alguma preventiva venceu com a nova hora → gera OS
+        const { verificarHorimetroGerarOS } = await import('@/lib/maintHorimetro')
+        await verificarHorimetroGerarOS(profile?.company_id, profile?.display_name||profile?.email)
+      }
+    } catch (e:any) { console.warn('atualizarHorimetro:', e?.message) }
   }
 
   async function salvar() {
@@ -410,6 +445,7 @@ export default function ChecklistFillPage({ profile, can }: Props) {
         // remove respostas antigas para regravar
         await supabase.from('checklist_respostas').delete().eq('preenchimento_id', preId)
       } else {
+        const horaMaq = horaMaquina ? parseFloat(String(horaMaquina).replace(',','.')) : null
         const { data: pre, error: e1 } = await supabase.from('checklist_preenchimentos').insert({
           company_id: profile?.company_id,
           machine_id: selMaq.id,
@@ -419,9 +455,12 @@ export default function ChecklistFillPage({ profile, can }: Props) {
           data: hoje(),
           turno: turno || null,
           obs: obs || null,
+          hora_maquina: horaMaq,
         }).select('id').single()
         if (e1) throw e1
         preId = pre!.id
+        // atualiza horímetro (só se maior) e verifica preventiva
+        if (horaMaq) await atualizarHorimetro(selMaq.id, horaMaq)
       }
 
       if (respArr.length) {
@@ -738,6 +777,17 @@ export default function ChecklistFillPage({ profile, can }: Props) {
                   background: turno===t?'var(--ac)':'transparent', color: turno===t?'#fff':'var(--t3)'}}>{t}</button>
             ))}
           </div>
+
+          {/* Hora-máquina (horímetro) — só carregadeiras / empilhadeira */}
+          {usaHorimetro(selMaq) && (
+            <div style={{marginBottom:'14px',border:'1px solid var(--bd)',borderRadius:'12px',padding:'11px 13px',background:'var(--bg2)'}}>
+              <label style={{fontSize:'12px',fontWeight:800,color:'var(--ac)',textTransform:'uppercase',letterSpacing:'.5px',display:'block',marginBottom:'6px'}}>⏱️ Hora-máquina (horímetro)</label>
+              <input type="number" inputMode="decimal" value={horaMaquina} onChange={e=>setHoraMaquina(e.target.value)}
+                placeholder="Ex: 19325"
+                style={{width:'100%',padding:'10px 12px',borderRadius:'10px',border:'1px solid var(--bd)',background:'var(--bg)',color:'var(--t1)',fontSize:'15px'}} />
+              <div style={{fontSize:'10.5px',color:'var(--t3)',marginTop:'5px'}}>Informe a hora atual do painel da máquina. Isso atualiza o horímetro para a manutenção preventiva (troca de óleo/filtros).</div>
+            </div>
+          )}
 
           {/* Itens */}
           {itens.length===0 ? (
