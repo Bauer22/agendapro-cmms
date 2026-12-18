@@ -169,20 +169,36 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
     const { data: roms } = await supabase.from('romaneios_lamina')
       .select('*').gte('data', iniCarga).order('data',{ascending:false}).order('created_at',{ascending:false})
     if (!roms || !roms.length) { setSaidasLamina([]); return }
-    // itens de todos os romaneios do mês
+    // itens de todos os romaneios do período — paginado em blocos de 1000 (o servidor corta
+    // em 1000 linhas mesmo com .limit maior, o que deixava romaneios "sem itens")
     const ids = roms.map((r:any)=>r.id)
-    // .limit alto: sem ele o Supabase corta em 1000 linhas e romaneios ficam "sem itens"
-    const { data: itens } = await supabase.from('romaneios_lamina_itens').select('*').in('romaneio_id', ids).limit(50000)
-    // agrega por romaneio e categoria
+    const itens:any[] = []
+    for (let i=0; i<ids.length; i+=100) {
+      const bloco = ids.slice(i, i+100)
+      let desde = 0
+      for(;;){
+        const { data, error } = await supabase.from('romaneios_lamina_itens')
+          .select('*').in('romaneio_id', bloco).order('id',{ascending:true}).range(desde, desde+999)
+        if (error || !data || data.length===0) break
+        itens.push(...data)
+        if (data.length < 1000) break
+        desde += 1000
+      }
+    }
+    // agrega por romaneio e categoria. Capa/Miolo: guarda o volume POR ESPESSURA (porEsp),
+    // para o resumo mostrar "Miolo 2,6 — 30 m³ · Miolo 3,6 — 35 m³".
     const porRom: Record<string, any> = {}
+    const espKey = (v:any)=> String(Number(v)||0).replace('.',',')   // 2.6 → "2,6"
     ;(itens||[]).forEach((it:any)=>{
       const rid = it.romaneio_id
       const cat = ['capa','capinha','retalho','aproveitamento'].includes(it.tipo) ? it.tipo : (it.tipo==='lamina'?'capa':'retalho')
-      porRom[rid] = porRom[rid] || { capa:{p:0,m:0,esp:new Set()}, capinha:{p:0,m:0,esp:new Set()}, retalho:{p:0,m:0}, aproveitamento:{p:0,m:0} }
+      porRom[rid] = porRom[rid] || { capa:{p:0,m:0,porEsp:{}}, capinha:{p:0,m:0,porEsp:{}}, retalho:{p:0,m:0}, aproveitamento:{p:0,m:0} }
       const g = porRom[rid][cat]
       const m = Number(it.metragem)||0
-      if (cat==='capa'||cat==='capinha') { g.p += Number(it.n_folhas)||0; g.m += m; if(it.espessura_mm) g.esp.add(String(it.espessura_mm)) }
-      else { g.p += 1; g.m += m }  // retalho/aproveitamento: conta nº de pacotes (linhas)
+      if (cat==='capa'||cat==='capinha') {
+        g.p += Number(it.n_folhas)||0; g.m += m
+        if (it.espessura_mm) { const k=espKey(it.espessura_mm); g.porEsp[k]=(g.porEsp[k]||0)+m }
+      } else { g.p += 1; g.m += m }  // retalho/aproveitamento: conta nº de pacotes (linhas)
     })
     const lista = roms.map((r:any)=>({ ...r, resumo: porRom[r.id] || null }))
     setSaidasLamina(lista)
@@ -582,10 +598,11 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
       {/* ── SAÍDAS DE LÂMINA (mês) ── */}
       {verProducao && (
       <div className="rounded-2xl p-3 mb-3" style={{
-        background:'linear-gradient(160deg,var(--s1),rgba(59,130,246,.05))',
+        background:'var(--s1)',
         border:'1px solid var(--bd)',
-        boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
+        boxShadow:'0 8px 24px -18px rgba(0,0,0,.45)',
       }}>
+        <style>{`@media (max-width:720px){.lam-grid{grid-template-columns:1fr !important}}`}</style>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
           <div style={{fontSize:'10.5px',fontWeight:800,color:'#3b82f6',textTransform:'uppercase',letterSpacing:'1px'}}>🪵 Saídas de lâmina</div>
           <button onClick={loadSaidasLamina}
@@ -629,72 +646,150 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
           if(acc.aproveitamento.m>0) tipos.push({lbl:'Aprov.',cor:'#8b5cf6',m:acc.aproveitamento.m,e:''})
           const fd=(d:Date)=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}`
 
+          // variação vs período anterior equivalente (semana→semana ant., mês→mês ant.)
+          let iniP:Date|null=null, fimP:Date|null=null
+          if (filtroLam==='semana'||filtroLam==='semanaAnt'){ fimP=new Date(ini); fimP.setDate(fimP.getDate()-1); iniP=new Date(fimP); iniP.setDate(iniP.getDate()-6) }
+          else { iniP=new Date(ini.getFullYear(), ini.getMonth()-1, 1); fimP=new Date(ini.getFullYear(), ini.getMonth(), 0) }
+          let varPct:number|null=null
+          if (iniP && fimP){ const ip=iniP.toISOString().slice(0,10), fp=fimP.toISOString().slice(0,10)
+            const totalAnt=saidasLamina.filter((r:any)=>r.data>=ip&&r.data<=fp).reduce((s:number,r:any)=>s+(Number(r.carga_total)||0),0)
+            if (totalAnt>0) varPct=((total-totalAnt)/totalAnt)*100 }
+
+          // donut por tipo (fração de cada tipo no total detalhado)
+          const totTipos = tipos.reduce((s,t)=>s+t.m,0)
+          let ang=0
+          const fatias = tipos.map(t=>{ const frac=totTipos>0?t.m/totTipos:0; const ini2=ang; ang+=frac*360; return {...t,frac,a0:ini2,a1:ang} })
+          const donut = fatias.map(f=>`${f.cor} ${f.a0.toFixed(1)}deg ${f.a1.toFixed(1)}deg`).join(', ')
+          const todasConcluidas = cargas.length>0
+
           return (
             <>
-              {/* Card azul com FILTRO (semana/mês) + total do período */}
-              <div style={{marginBottom:'12px',padding:'11px 13px',borderRadius:'14px',background:'rgba(59,130,246,.06)',border:'1px solid #3b82f6'}}>
-                <div style={{display:'flex',gap:'5px',flexWrap:'wrap',marginBottom:'10px'}}>
-                  {([['semana','Esta semana'],['semanaAnt','Semana passada'],['mes','Este mês'],['mesAnt','Mês passado']] as const).map(([v,l])=>(
-                    <button key={v} onClick={()=>setFiltroLam(v)}
-                      style={{padding:'6px 11px',borderRadius:'9px',fontSize:'11px',fontWeight:700,cursor:'pointer',
-                        background:filtroLam===v?'#3b82f6':'transparent',color:filtroLam===v?'#fff':'var(--t2)',border:`1px solid ${filtroLam===v?'#3b82f6':'var(--bd)'}`}}>{l}</button>
-                  ))}
-                </div>
-                <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',flexWrap:'wrap',gap:'8px',marginBottom:'8px'}}>
-                  <span style={{fontSize:'10px',fontWeight:800,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>{rotulo} ({fd(ini)} a {fd(fim)}) · {cargas.length} carga(s)</span>
-                  <span style={{fontSize:'20px',fontWeight:800,color:'#3b82f6',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{n3(total)} m³</span>
-                </div>
-                {tipos.length>0 ? (
-                  <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
-                    {tipos.map((t,i)=>(
-                      <div key={i} style={{fontSize:'11px',color:'var(--t1)',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',padding:'5px 9px'}}>
-                        <span style={{fontWeight:800,color:t.cor}}>{t.lbl}:</span> {n3(t.m)} m³{t.e}
-                      </div>
-                    ))}
-                  </div>
-                ) : <div style={{fontSize:'11px',color:'var(--t3)'}}>Sem saída de lâmina no período.</div>}
+              {/* Filtros de período */}
+              <div style={{display:'flex',gap:'5px',flexWrap:'wrap',marginBottom:'12px'}}>
+                {([['semana','Esta semana'],['semanaAnt','Semana passada'],['mes','Este mês'],['mesAnt','Mês passado']] as const).map(([v,l])=>(
+                  <button key={v} onClick={()=>setFiltroLam(v)}
+                    style={{padding:'6px 12px',borderRadius:'999px',fontSize:'11px',fontWeight:700,cursor:'pointer',
+                      background:filtroLam===v?'#3b82f6':'var(--s2)',color:filtroLam===v?'#fff':'var(--t2)',border:`1px solid ${filtroLam===v?'#3b82f6':'var(--bd)'}`}}>{l}</button>
+                ))}
               </div>
 
-              {/* Cargas do período selecionado */}
-              {cargas.length>0 && (
-                <div style={{display:'flex',gap:'10px',overflowX:'auto',paddingBottom:'6px'}}>
-                  {cargas.map((r:any)=>{
-                    const rs = r.resumo; const ehHoje = r.data === hojeISO
-                    const linhasCat: {lbl:string;cor:string;txt:string}[] = []
-                    if (rs) {
-                      const espc = (s:Set<string>)=> s && s.size ? ` (esp ${Array.from(s).join('/')}mm)` : ''
-                      if (rs.capa.p||rs.capa.m)       linhasCat.push({lbl:'Capa',cor:'#2f9e5a',txt:`${rs.capa.p} folhas${espc(rs.capa.esp)} · ${n3(rs.capa.m)} m³`})
-                      if (rs.capinha.p||rs.capinha.m) linhasCat.push({lbl:'Miolo',cor:'#3b82f6',txt:`${rs.capinha.p} folhas${espc(rs.capinha.esp)} · ${n3(rs.capinha.m)} m³`})
-                      if (rs.retalho.p||rs.retalho.m) linhasCat.push({lbl:'Retalho',cor:'#e8a21c',txt:`${rs.retalho.p} pacotes · ${n3(rs.retalho.m*0.9)} m³ (−10%)`})
-                      if (rs.aproveitamento.p||rs.aproveitamento.m) linhasCat.push({lbl:'Aproveit.',cor:'#8b5cf6',txt:`${rs.aproveitamento.p} pacotes · ${n3(rs.aproveitamento.m)} m³`})
-                    }
-                    return (
-                      <div key={r.id} onClick={()=>abrirLamina(r)} title="Ver resumo da saída"
-                        className="rounded-2xl" style={{flex:'0 0 auto',minWidth:'230px',maxWidth:'260px',position:'relative',overflow:'hidden',padding:'11px 12px',cursor:'pointer',
-                          background:'linear-gradient(160deg,var(--s1),rgba(0,0,0,.08))',border: ehHoje?'1px solid #3b82f6':'1px solid var(--bd)',
-                          boxShadow:'0 8px 24px -18px rgba(0,0,0,.7)'}}>
-                        <div style={{position:'absolute',top:0,left:0,width:'3px',height:'100%',background:'#3b82f6',boxShadow:'0 0 12px #3b82f6'}} />
-                        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'6px'}}>
-                          <div style={{fontSize:'13px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",letterSpacing:'-.3px'}}>#{r.numero} · {r.cliente_nome||'—'}</div>
-                          <span style={{fontSize:'8.5px',fontWeight:700,color: ehHoje?'#3b82f6':'var(--t3)',whiteSpace:'nowrap',border:`1px solid ${ehHoje?'#3b82f6':'var(--bd)'}`,borderRadius:'5px',padding:'1px 5px'}}>{ehHoje?'HOJE':fmtD(r.data)}</span>
-                        </div>
-                        {r.placa && <div style={{fontSize:'9px',color:'var(--t3)',marginTop:'1px'}}>Placa {r.placa}{r.motorista?` · ${r.motorista}`:''}</div>}
-                        <div style={{marginTop:'8px',display:'flex',flexDirection:'column',gap:'4px'}}>
-                          {linhasCat.map((c,i)=>(
-                            <div key={i} style={{fontSize:'11px',color:'var(--t1)',lineHeight:1.3}}>
-                              <span style={{fontWeight:800,color:c.cor}}>{c.lbl}:</span> {c.txt}
-                            </div>
-                          ))}
-                          {linhasCat.length===0 && <div style={{fontSize:'10px',color:'var(--t3)'}}>Sem itens</div>}
-                        </div>
-                        <div style={{marginTop:'8px',paddingTop:'6px',borderTop:'1px solid var(--bd)',fontSize:'11px',fontWeight:800,color:'#22c55e'}}>
-                          Carga total: {n3(r.carga_total)} m³
+              {/* Layout: resumo (esquerda) + tabela (direita) */}
+              <div style={{display:'grid',gridTemplateColumns:'minmax(0,260px) 1fr',gap:'12px',alignItems:'start'}} className="lam-grid">
+                {/* ── COLUNA ESQUERDA: resumo do período ── */}
+                <div style={{display:'flex',flexDirection:'column',gap:'10px'}}>
+                  {/* Volume total + variação */}
+                  <div style={{padding:'13px 14px',borderRadius:'14px',background:'var(--s1)',border:'1px solid var(--bd)'}}>
+                    <div style={{fontSize:'9px',fontWeight:800,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'2px'}}>{rotulo} ({fd(ini)} a {fd(fim)})</div>
+                    <div style={{fontSize:'24px',fontWeight:800,color:'#3b82f6',fontFamily:"'Sora',system-ui",letterSpacing:'-.5px'}}>{n3(total)} m³</div>
+                    <div style={{fontSize:'9px',fontWeight:700,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px'}}>Volume total expedido</div>
+                    {varPct!=null && (
+                      <div style={{fontSize:'10.5px',fontWeight:700,marginTop:'3px',color: varPct>=0?'#22c55e':'#ef4444'}}>
+                        {varPct>=0?'▲ +':'▼ '}{varPct.toFixed(1).replace('.',',')}% vs. período anterior
+                      </div>
+                    )}
+                  </div>
+                  {/* Nº de cargas */}
+                  <div style={{padding:'11px 14px',borderRadius:'14px',background:'var(--s1)',border:'1px solid var(--bd)',display:'flex',alignItems:'center',gap:'10px'}}>
+                    <span style={{fontSize:'20px'}}>🚚</span>
+                    <div>
+                      <div style={{fontSize:'16px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui"}}>{cargas.length} CARGA(S)</div>
+                      <div style={{fontSize:'9.5px',color:'var(--t3)'}}>{todasConcluidas?'Todas expedidas':'—'}</div>
+                    </div>
+                  </div>
+                  {/* Donut por tipo */}
+                  {tipos.length>0 ? (
+                    <div style={{padding:'13px 14px',borderRadius:'14px',background:'var(--s1)',border:'1px solid var(--bd)'}}>
+                      <div style={{fontSize:'9px',fontWeight:800,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'10px'}}>Distribuição por tipo</div>
+                      <div style={{display:'flex',justifyContent:'center',marginBottom:'10px'}}>
+                        <div style={{position:'relative',width:'130px',height:'130px',borderRadius:'50%',background:`conic-gradient(${donut})`}}>
+                          <div style={{position:'absolute',inset:'26px',borderRadius:'50%',background:'var(--s1)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center'}}>
+                            <div style={{fontSize:'14px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui"}}>{n3(totTipos)}</div>
+                            <div style={{fontSize:'8px',color:'var(--t3)'}}>m³ detalhado</div>
+                          </div>
                         </div>
                       </div>
-                    )
-                  })}
+                      <div style={{display:'flex',flexDirection:'column',gap:'5px'}}>
+                        {fatias.map((f,i)=>(
+                          <div key={i} style={{display:'flex',alignItems:'center',gap:'7px',fontSize:'10.5px',color:'var(--t1)'}}>
+                            <span style={{width:'9px',height:'9px',borderRadius:'50%',background:f.cor,flexShrink:0}} />
+                            <span style={{fontWeight:700}}>{f.lbl}{f.e}</span>
+                            <span style={{marginLeft:'auto',color:'var(--t3)'}}>{n3(f.m)} m³ · {(f.frac*100).toFixed(1).replace('.',',')}%</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : <div style={{padding:'13px 14px',borderRadius:'14px',background:'var(--s1)',border:'1px solid var(--bd)',fontSize:'11px',color:'var(--t3)'}}>Sem itens detalhados no período.</div>}
                 </div>
-              )}
+
+                {/* ── COLUNA DIREITA: tabela de cargas ── */}
+                <div style={{borderRadius:'14px',background:'var(--s1)',border:'1px solid var(--bd)',overflow:'hidden'}}>
+                  <div style={{padding:'12px 14px',borderBottom:'1px solid var(--bd)'}}>
+                    <div style={{fontSize:'12px',fontWeight:800,color:'var(--t1)',letterSpacing:'.3px'}}>LISTAGEM DE CARGAS EXPEDIDAS</div>
+                    <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'1px'}}>{cargas.length} registro(s) encontrado(s)</div>
+                  </div>
+                  {cargas.length===0 ? (
+                    <div style={{padding:'20px 14px',fontSize:'11px',color:'var(--t3)'}}>Nenhuma carga no período.</div>
+                  ) : (
+                    <div style={{overflowX:'auto'}}>
+                      <table style={{width:'100%',borderCollapse:'collapse',minWidth:'620px'}}>
+                        <thead>
+                          <tr style={{fontSize:'8.5px',fontWeight:800,color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.4px',textAlign:'left'}}>
+                            <th style={{padding:'8px 12px'}}>ID / Cliente</th>
+                            <th style={{padding:'8px 8px'}}>Placa / Veículo</th>
+                            <th style={{padding:'8px 8px'}}>Data</th>
+                            <th style={{padding:'8px 8px'}}>Itens / detalhes</th>
+                            <th style={{padding:'8px 8px',textAlign:'center'}}>Status</th>
+                            <th style={{padding:'8px 12px',textAlign:'right'}}>Volume total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {cargas.map((r:any)=>{
+                            const rs = r.resumo
+                            const det: {lbl:string;cor:string;txt:string}[] = []
+                            if (rs) {
+                              const porEsp = (pe:Record<string,number>, lbl:string, cor:string)=>{
+                                const ks=Object.keys(pe||{}).sort((a,b)=>parseFloat(a.replace(',','.'))-parseFloat(b.replace(',','.')))
+                                ks.forEach(k=> det.push({lbl, cor, txt:`${lbl} ${k}mm · ${n3(pe[k])} m³`}))
+                              }
+                              porEsp(rs.capa.porEsp, 'Capa', '#2f9e5a')
+                              porEsp(rs.capinha.porEsp, 'Miolo', '#3b82f6')
+                              if (rs.retalho.m) det.push({lbl:'Retalho',cor:'#e8a21c',txt:`Retalho · ${rs.retalho.p} pct · ${n3(rs.retalho.m*0.9)} m³ (−10%)`})
+                              if (rs.aproveitamento.m) det.push({lbl:'Aprov.',cor:'#8b5cf6',txt:`Aprov. · ${n3(rs.aproveitamento.m)} m³`})
+                            }
+                            return (
+                              <tr key={r.id} onClick={()=>abrirLamina(r)} title="Ver resumo da carga"
+                                style={{borderTop:'1px solid var(--bd)',cursor:'pointer',verticalAlign:'top'}}
+                                onMouseEnter={e=>e.currentTarget.style.background='var(--s2)'}
+                                onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
+                                <td style={{padding:'11px 12px'}}>
+                                  <div style={{fontSize:'12px',fontWeight:800,color:'var(--t1)'}}>#{r.numero} · {r.cliente_nome||'—'}</div>
+                                </td>
+                                <td style={{padding:'11px 8px',fontSize:'11px',color:'var(--t2)'}}>{r.placa||'—'}{r.motorista?<div style={{fontSize:'9px',color:'var(--t3)'}}>{r.motorista}</div>:null}</td>
+                                <td style={{padding:'11px 8px',fontSize:'11px',color:'var(--t2)',whiteSpace:'nowrap'}}>{r.data===hojeISO?'Hoje':fmtD(r.data)}</td>
+                                <td style={{padding:'11px 8px'}}>
+                                  {det.length>0 ? (
+                                    <div style={{display:'flex',flexDirection:'column',gap:'3px'}}>
+                                      {det.map((d,i)=>(
+                                        <span key={i} style={{fontSize:'10px',color:'var(--t1)',background:`${d.cor}1a`,border:`1px solid ${d.cor}55`,borderRadius:'6px',padding:'2px 7px',alignSelf:'flex-start'}}>{d.txt}</span>
+                                      ))}
+                                    </div>
+                                  ) : <span style={{fontSize:'10.5px',color:'var(--t3)'}}>Sem itens detalhados<div style={{fontSize:'9px'}}>Carga padrão</div></span>}
+                                </td>
+                                <td style={{padding:'11px 8px',textAlign:'center'}}>
+                                  <span style={{fontSize:'9.5px',fontWeight:700,color:'#22c55e',background:'rgba(34,197,94,.12)',border:'1px solid rgba(34,197,94,.4)',borderRadius:'6px',padding:'2px 8px',whiteSpace:'nowrap'}}>Expedido</span>
+                                </td>
+                                <td style={{padding:'11px 12px',textAlign:'right'}}>
+                                  <span style={{fontSize:'12px',fontWeight:800,color:'#22c55e',background:'rgba(34,197,94,.1)',borderRadius:'7px',padding:'4px 9px',whiteSpace:'nowrap'}}>{n3(r.carga_total)} m³</span>
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
             </>
           )
         })()}
@@ -1005,24 +1100,42 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
             {verLam._loading ? <div style={{padding:'20px',textAlign:'center',color:'var(--t3)'}}>Carregando…</div> : (() => {
               const LBL:any={capa:'Capa',capinha:'Miolo',retalho:'Retalho',aproveitamento:'Aproveit.'}
               const COR:any={capa:'#2f9e5a',capinha:'#3b82f6',retalho:'#e8a21c',aproveitamento:'#8b5cf6'}
-              const g:Record<string,{m:number;f:number;esp:Set<string>}>={}
+              const ek=(v:any)=>String(Number(v)||0).replace('.',',')
+              // capa/miolo: uma linha POR ESPESSURA; retalho/aprov.: uma linha só
+              const g:Record<string,{m:number;f:number;porEsp:Record<string,{m:number;f:number}>}>={}
               ;(verLam.itens||[]).forEach((it:any)=>{
-                const t=it.tipo; g[t]=g[t]||{m:0,f:0,esp:new Set()}
+                const t=it.tipo; g[t]=g[t]||{m:0,f:0,porEsp:{}}
                 let m=Number(it.metragem)||0; if(t==='retalho') m=m*0.9
-                g[t].m+=m; g[t].f+=Number(it.n_folhas)||0; if(it.espessura_mm) g[t].esp.add(String(it.espessura_mm))
+                g[t].m+=m; g[t].f+=Number(it.n_folhas)||0
+                if((t==='capa'||t==='capinha') && it.espessura_mm){ const k=ek(it.espessura_mm); g[t].porEsp[k]=g[t].porEsp[k]||{m:0,f:0}; g[t].porEsp[k].m+=m; g[t].porEsp[k].f+=Number(it.n_folhas)||0 }
               })
-              const ordem=['capa','capinha','retalho','aproveitamento'].filter(t=>g[t])
+              const ordem=['capa','capinha','retalho','aproveitamento'].filter(t=>g[t]&&(g[t].m||g[t].f))
               return (
                 <div style={{display:'flex',flexDirection:'column',gap:'7px'}}>
-                  {ordem.map(t=>(
-                    <div key={t} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'9px 11px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)'}}>
-                      <span style={{fontSize:'13px',fontWeight:800,color:COR[t]}}>{LBL[t]}</span>
-                      <span style={{fontSize:'12px',color:'var(--t1)'}}>
-                        {(t==='capa'||t==='capinha')?`${g[t].f} folhas${g[t].esp.size?` (${Array.from(g[t].esp).join('/')}mm)`:''} · `:''}
-                        <b>{g[t].m.toFixed(3)} m³</b>{t==='retalho'?' (−10%)':''}
-                      </span>
-                    </div>
-                  ))}
+                  {ordem.map(t=>{
+                    const esps=Object.keys(g[t].porEsp).sort((a,b)=>parseFloat(a.replace(',','.'))-parseFloat(b.replace(',','.')))
+                    return (
+                      <div key={t} style={{padding:'9px 11px',borderRadius:'10px',background:'var(--s1)',border:'1px solid var(--bd)'}}>
+                        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                          <span style={{fontSize:'13px',fontWeight:800,color:COR[t]}}>{LBL[t]}</span>
+                          <span style={{fontSize:'12px',color:'var(--t1)'}}>
+                            {(t==='capa'||t==='capinha')?`${g[t].f} folhas · `:''}
+                            <b>{g[t].m.toFixed(3)} m³</b>{t==='retalho'?' (−10%)':''}
+                          </span>
+                        </div>
+                        {esps.length>0 && (
+                          <div style={{marginTop:'6px',display:'flex',flexDirection:'column',gap:'3px'}}>
+                            {esps.map(k=>(
+                              <div key={k} style={{display:'flex',justifyContent:'space-between',fontSize:'11px',color:'var(--t2)',paddingLeft:'6px',borderLeft:`2px solid ${COR[t]}`}}>
+                                <span>{LBL[t]} {k}mm · {g[t].porEsp[k].f} folhas</span>
+                                <b style={{color:'var(--t1)'}}>{g[t].porEsp[k].m.toFixed(3)} m³</b>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
                   <div style={{display:'flex',justifyContent:'space-between',paddingTop:'8px',borderTop:'1px solid var(--bd)',marginTop:'4px'}}>
                     <span style={{fontSize:'13px',fontWeight:800,color:'var(--t1)'}}>Carga total</span>
                     <span style={{fontSize:'13px',fontWeight:800,color:'#22c55e'}}>{(+verLam.carga_total||0).toFixed(3)} m³</span>
