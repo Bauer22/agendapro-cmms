@@ -495,9 +495,6 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               {chip('Renda do torno', c.rendaAtual.toFixed(3), c.rendaVar, true,  c.rendaAnt.toFixed(3))}
               {chip('Custo madeira / m³', 'R$ '+m3(c.custoAtual), c.custoVar, false, 'R$ '+m3(c.custoAnt))}
             </div>
-            <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'9px'}}>
-              Verde = melhorou vs. mês anterior · Vermelho = piorou. Renda = tanque ÷ produzido (quanto maior, melhor). Custo/m³ menor é melhor.
-            </div>
 
             {/* Custo por m³ — despesas totais ÷ produzido (mesma fonte do Gerencial), com filtro próprio */}
             <div style={{marginTop:'14px',paddingTop:'14px',borderTop:'1px solid var(--bd)'}}>
@@ -529,9 +526,6 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
               ) : (
                 <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem dados de custo no período.</div>
               )}
-              <div style={{fontSize:'10px',color:'var(--t3)',marginTop:'8px'}}>
-                Despesas totais (contas a pagar + madeira + combustível, etc.) ÷ m³ produzido. Mesma base do Gerencial.
-              </div>
             </div>
           </div>
         )
