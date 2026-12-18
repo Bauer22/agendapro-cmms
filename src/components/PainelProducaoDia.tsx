@@ -183,9 +183,13 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
                     {v>0 && <span style={{fontSize:'11.5px',fontWeight:800,color:'var(--t1)',fontFamily:"'Sora',system-ui",whiteSpace:'nowrap'}}>{fmt(d)}</span>}
                     {subTxt && <span style={{fontSize:'8.5px',fontWeight:700,color:'#a78bfa',whiteSpace:'nowrap',marginTop:'1px'}}>{subTxt}</span>}
                   </div>
-                  <div title={`${labelDia(d.dia)}: ${fmt(d)}`} style={{width:'34px',height:`${h}px`,borderRadius:'5px 5px 0 0',
-                    background:`linear-gradient(180deg,${cor},${cor}66)`, boxShadow:h>0?`0 0 10px ${cor}44`:'none',transition:'height .3s',
-                    outline: destaque?`2px solid ${cor}`:'none', outlineOffset:'1px'}}/>
+                  {/* trilho cinza de fundo (altura máxima) + barra sólida por cima — visual clean estilo cards */}
+                  <div title={`${labelDia(d.dia)}: ${fmt(d)}`} style={{position:'relative',width:'40px',height:`${alturaBarras}px`,
+                    display:'flex',alignItems:'flex-end',borderRadius:'6px',background:'var(--trilho)',overflow:'hidden'}}>
+                    <div style={{width:'100%',height:`${h}px`,borderRadius:'6px',
+                      background: cor, transition:'height .3s',
+                      boxShadow: destaque?`inset 0 0 0 2px ${cor}, 0 2px 8px -2px ${cor}88`:'none'}}/>
+                  </div>
                   <div style={{fontSize:'9.5px',color: destaque?'var(--t1)':'var(--t3)',fontWeight: destaque?700:400,marginTop:'5px',whiteSpace:'nowrap'}}>{labelDia(d.dia)}</div>
                 </div>
               )
@@ -242,9 +246,10 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
 
   return (
     <div className="rounded-2xl p-3.5 mb-3" style={{
-      background:'linear-gradient(160deg,var(--s1),rgba(232,130,44,.05))',
+      ['--trilho' as any]:'rgba(148,163,184,.22)',   // cinza do trilho atrás das barras (um pouco mais escuro)
+      background:'var(--s1)',
       border:'1px solid var(--bd)',
-      boxShadow:'0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px -16px rgba(0,0,0,.6)',
+      boxShadow:'0 8px 24px -18px rgba(0,0,0,.45)',
     }}>
 
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
