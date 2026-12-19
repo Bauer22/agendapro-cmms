@@ -146,7 +146,14 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     } catch (e) { /* silencioso */ }
 
     setFechado(true)
+    avisarPainel(dia)   // painéis recarregam sozinhos
     toast.success('Dia fechado ✅ e lançado na Produção do mês')
+  }
+
+  // Avisa o resto do app (Painel de produção, Dashboard, Saídas de lâmina) que a produção
+  // de um dia mudou, para esses painéis recarregarem SOZINHOS — sem precisar dar F5.
+  function avisarPainel(diaAlvo:string) {
+    try { window.dispatchEvent(new CustomEvent('producao:atualizou', { detail:{ dia: diaAlvo } })) } catch {}
   }
 
   // Re-sincroniza o LANÇAMENTO (production_records) de um dia com os pacotes salvos.
@@ -182,6 +189,7 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
       const mes = (diaAlvo||'').slice(0,7)
       if (mes) await supabase.rpc('fn_refechar_cascata', { p_mes_inicial: mes, p_company_id: cid })
     } catch (e) { /* silencioso — não bloqueia o salvamento do pacote */ }
+    avisarPainel(diaAlvo)   // painéis recarregam sozinhos após a sincronização
   }
 
   async function reabrirDiaNasGrades(diaAlvo:string) {
@@ -285,6 +293,45 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
     if (error) { toast.error('Erro: '+error.message); return }
     toast.success('Cabeçalho do dia salvo ✅')
     await sincronizarLancamento(dia)   // se o dia já está fechado, atualiza tanque/renda no Relatório
+  }
+
+  // Salva o DIA inteiro de uma vez: cabeçalho + todas as categorias com linhas preenchidas,
+  // regravando o que já existia, e sincroniza na hora (o painel atualiza sozinho).
+  async function salvarDia() {
+    const cid = profile?.company_id||null
+    // 1) cabeçalho (sempre grava, p/ garantir tanque/sobra/madeira do dia)
+    const cabObj:any = {
+      company_id: cid, dia, madeira: cab.madeira||null,
+      tanque_m3: cab.tanque_m3 ? num(cab.tanque_m3) : 0,
+      sobra_m3: cab.sobra_m3 ? num(cab.sobra_m3) : 0,
+      created_by: profile?.display_name||'',
+    }
+    // 2) categorias que têm ao menos uma linha completa
+    const cats = ['capa','capinha','retalho','aproveitamento']
+      .filter(cat => (grades[cat]||[]).some(l=> volLinha(cat, l) > 0))
+    if (cats.length===0 && !cab.tanque_m3 && !cab.madeira) {
+      toast.error('Nada para salvar neste dia'); return
+    }
+    setSaving('dia')
+    try {
+      const { error: eCab } = await supabase.from('producao_dia').upsert(cabObj, { onConflict:'company_id,dia' })
+      if (eCab) throw eCab
+      // regrava cada categoria: apaga os pacotes daquela categoria/dia e insere as linhas válidas
+      for (const cat of cats) {
+        const validas = (grades[cat]||[]).filter(l=> volLinha(cat, l) > 0)
+        let delQ = supabase.from('producao_pacotes').delete().eq('dia',dia).eq('categoria',cat)
+        if (cid) delQ = delQ.eq('company_id', cid)
+        const { error: eDel } = await delQ
+        if (eDel) throw eDel
+        const base = await proximoNumeroBase()
+        const objs = validas.map((l,i)=> objPacote(cat, l, base + i))
+        if (objs.length>0) { const { error: eIns } = await supabase.from('producao_pacotes').insert(objs); if (eIns) throw eIns }
+      }
+      await loadDia()                  // repreenche a grade com o que ficou salvo
+      await sincronizarLancamento(dia) // recalcula o lançamento do dia E avisa o painel
+      toast.success('Dia salvo ✅ — painel atualizado')
+    } catch(e:any){ toast.error('Erro ao salvar o dia: '+e.message) }
+    finally { setSaving('') }
   }
 
   const linhaVazia = ()=>({ espessura:'', comprimento:'', largura:'', folhas:'', altura:'' })
@@ -587,7 +634,8 @@ export default function PacotesProducao({ profile }: { profile: UserProfile|null
         </div>
         <div style={{fontSize:'11px',color:'var(--cy)',fontWeight:700,marginBottom:'8px'}}>Tanque laminado: {m3fmt(tanqueLiq)} m³</div>
         <div className="flex gap-2 flex-wrap">
-          <Btn onClick={salvarCabecalho} variant="primary" size="sm">💾 Salvar dados do dia</Btn>
+          <Btn onClick={salvarDia} variant="primary" size="sm" disabled={saving==='dia'}>{saving==='dia'?'⏳ Salvando…':'💾 Salvar dia (atualiza o painel)'}</Btn>
+          <Btn onClick={salvarCabecalho} variant="secondary" size="sm">Salvar só o cabeçalho</Btn>
           <Btn onClick={fecharDia} variant="secondary" size="sm">🔒 Fechar dia</Btn>
           <Btn onClick={imprimirProducaoDia} variant="secondary" size="sm">🖨️ Imprimir produção</Btn>
         </div>
