@@ -53,6 +53,19 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
   useEffect(() => { load() }, [period, pFrom, pTo])
   useEffect(() => { loadChkDia() }, [])
   useEffect(() => { loadSaidasLamina() }, [])
+  // recarrega os painéis de produção na hora quando um dia é salvo/editado em Pacotes
+  useEffect(() => {
+    const onAtualizou = () => {
+      load()
+      loadSaidasLamina()
+      loadCustoM3(periodoCM)
+      if (verProducao) loadEstoqueMadeira()
+      if (verFinanceiro) loadCentroCusto(periodoCC)
+    }
+    window.addEventListener('producao:atualizou', onAtualizou)
+    return () => window.removeEventListener('producao:atualizou', onAtualizou)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodoCM, periodoCC, verProducao, verFinanceiro])
   useEffect(() => { if (verFinanceiro) loadCentroCusto(periodoCC) }, [periodoCC, verFinanceiro])
   useEffect(() => { if (verProducao) loadEstoqueMadeira() }, [verProducao])
 
