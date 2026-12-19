@@ -142,7 +142,10 @@ export default function PainelProducaoDia(_props: { profile?: any; can?: (p:stri
   useEffect(() => {
     load()
     const t = setInterval(load, REFRESH_MS)
-    return () => clearInterval(t)
+    // recarrega na hora quando a produção de um dia é salva/editada em Pacotes
+    const onAtualizou = () => load()
+    window.addEventListener('producao:atualizou', onAtualizou)
+    return () => { clearInterval(t); window.removeEventListener('producao:atualizou', onAtualizou) }
   }, [load])
 
   const nomeMes = new Date().toLocaleDateString('pt-BR',{month:'short'}).replace('.','')
