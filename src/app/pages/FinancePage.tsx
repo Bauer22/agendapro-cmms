@@ -887,7 +887,7 @@ export default function FinancePage({ profile, can }: Props) {
                 {relCentros.length>0 && <button onClick={()=>setRelCentros([])} style={{fontSize:'11px',color:'var(--cy)',fontWeight:700,background:'none',border:'none',cursor:'pointer'}}>Limpar</button>}
               </div>
               <div style={{display:'flex',flexWrap:'wrap',gap:'6px',padding:'10px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
-                {centers.map((c:any)=>{
+                {centers.filter((c:any)=>c.active!==false).map((c:any)=>{
                   const on = relCentros.includes(c.id)
                   return (
                     <button key={c.id}
