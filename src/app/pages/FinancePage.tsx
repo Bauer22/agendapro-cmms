@@ -33,6 +33,8 @@ export default function FinancePage({ profile, can }: Props) {
   const [relTo, setRelTo]       = useState('')
   const [gerando, setGerando]   = useState(false)
   const [relCentro, setRelCentro] = useState('')
+  const [relCentros, setRelCentros] = useState<string[]>([])   // multi-seleção de centros de custo
+  const [relModo, setRelModo] = useState<'completo'|'bruto'>('completo')  // completo = cada lançamento; bruto = só total por centro
   const [relMaquina, setRelMaquina] = useState('')
   const [relResult, setRelResult] = useState<any>(null)
   // Fase 1 — contas a receber + fluxo de caixa
@@ -346,10 +348,12 @@ export default function FinancePage({ profile, can }: Props) {
 
   // Calcula os dados do relatorio (compartilhado: tela, PDF, impressao)
   async function calcularRelatorio() {
-    let q = supabase.from('accounts_payable').select('*').order('due_date',{ascending:true})
+    let q = supabase.from('accounts_payable').select('*').order('due_date',{ascending:true}).limit(50000)
     if (relFrom) q = q.gte('due_date', relFrom)
     if (relTo)   q = q.lte('due_date', relTo)
-    if (relCentro) q = q.eq('centro_custo_id', relCentro)
+    // multi-seleção de centros: .in() quando há vários; mantém compatível com o Select antigo (relCentro)
+    if (relCentros.length>0) q = q.in('centro_custo_id', relCentros)
+    else if (relCentro) q = q.eq('centro_custo_id', relCentro)
     if (relMaquina) q = q.eq('machine_id', relMaquina)
     const { data: contas } = await q
     let rows = contas || []
@@ -374,7 +378,7 @@ export default function FinancePage({ profile, can }: Props) {
     rows.forEach((b:any)=>{ const nm=nomeMaquina(b.machine_id); if(nm){ if(!porMaquina[nm]) porMaquina[nm]={qtd:0,val:0}; porMaquina[nm].qtd++; porMaquina[nm].val+=Number(b.valor)||0 } })
     const maqRows = Object.keys(porMaquina).map(k=>({nome:k,qtd:porMaquina[k].qtd,val:porMaquina[k].val})).sort((a:any,b:any)=>b.val-a.val)
 
-    return { lista, total, centroRows, maqRows }
+    return { lista, total, centroRows, maqRows, modo: relModo }
   }
 
   const moneyBR = (v:any) => 'R$ ' + Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
@@ -408,15 +412,18 @@ export default function FinancePage({ profile, can }: Props) {
       doc.setTextColor(200,200,200); doc.setFontSize(9); doc.setFont('helvetica','normal')
       const periodo = (relFrom||relTo) ? `Periodo: ${relFrom?fmtDataBR(relFrom):'inicio'} a ${relTo?fmtDataBR(relTo):'hoje'}` : 'Todos os lancamentos'
       doc.text(periodo + ' | Gerado em ' + new Date().toLocaleDateString('pt-BR'), 12, 18)
-      autoTable(doc, {
-        startY: 30,
-        head: [['Vencimento','Fornecedor','Descricao','Centro de Custo','Maquina','Valor','Status']],
-        body: r.lista.map((b:any)=>[fmtDataBR(b.due_date), b.forn, b.descricao, b.centro, b.maquina, moneyBR(b.valor), b.status]),
-        foot: [['TOTAL','','','','', moneyBR(r.total),'']],
-        theme:'striped', styles:{fontSize:7}, headStyles:{fillColor:[30,58,110],textColor:[255,255,255]},
-        footStyles:{fillColor:[30,58,110],textColor:[255,255,255],fontStyle:'bold'},
-      })
-      let y = (doc as any).lastAutoTable.finalY + 10
+      let y = 30
+      if (r.modo!=='bruto') {
+        autoTable(doc, {
+          startY: 30,
+          head: [['Vencimento','Fornecedor','Descricao','Centro de Custo','Maquina','Valor','Status']],
+          body: r.lista.map((b:any)=>[fmtDataBR(b.due_date), b.forn, b.descricao, b.centro, b.maquina, moneyBR(b.valor), b.status]),
+          foot: [['TOTAL','','','','', moneyBR(r.total),'']],
+          theme:'striped', styles:{fontSize:7}, headStyles:{fillColor:[30,58,110],textColor:[255,255,255]},
+          footStyles:{fillColor:[30,58,110],textColor:[255,255,255],fontStyle:'bold'},
+        })
+        y = (doc as any).lastAutoTable.finalY + 10
+      }
       if (r.centroRows.length>0) {
         if (y>250){doc.addPage();y=20}
         doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(0,0,0)
@@ -451,7 +458,7 @@ export default function FinancePage({ profile, can }: Props) {
       const maqLinhas = r.maqRows.map((m:any)=>`<tr><td style="${td2}">${esc(m.nome)}</td><td style="${td2}">${m.qtd}</td><td style="${td2};text-align:right">${moneyBR(m.val)}</td></tr>`).join('')
       const html = `<html><head><title>Relatorio Financeiro</title></head><body style="font-family:Arial,sans-serif;max-width:800px;margin:20px auto;color:#111">
         <div style="background:#060d1a;color:#fff;padding:16px;border-radius:8px 8px 0 0"><h2 style="margin:0;color:#f97316">Industrial8 — Relatorio Financeiro</h2><div style="font-size:12px;color:#ccc">${periodo} · Impresso em ${new Date().toLocaleString('pt-BR')}</div></div>
-        <table style="width:100%;border-collapse:collapse;margin-top:10px"><thead><tr><th style="${th}">Vencimento</th><th style="${th}">Fornecedor</th><th style="${th}">Descricao</th><th style="${th}">Centro</th><th style="${th}">Maquina</th><th style="${th};text-align:right">Valor</th><th style="${th}">Status</th></tr></thead><tbody>${linhas}<tr><td colspan="5" style="${td2};font-weight:bold;text-align:right">TOTAL</td><td style="${td2};font-weight:bold;text-align:right">${moneyBR(r.total)}</td><td></td></tr></tbody></table>
+        ${r.modo!=='bruto' ? `<table style="width:100%;border-collapse:collapse;margin-top:10px"><thead><tr><th style="${th}">Vencimento</th><th style="${th}">Fornecedor</th><th style="${th}">Descricao</th><th style="${th}">Centro</th><th style="${th}">Maquina</th><th style="${th};text-align:right">Valor</th><th style="${th}">Status</th></tr></thead><tbody>${linhas}<tr><td colspan="5" style="${td2};font-weight:bold;text-align:right">TOTAL</td><td style="${td2};font-weight:bold;text-align:right">${moneyBR(r.total)}</td><td></td></tr></tbody></table>` : `<div style="margin-top:12px;font-size:13px;font-weight:bold">Total bruto por centro de custo · ${moneyBR(r.total)}</div>`}
         ${r.centroRows.length? `<h3 style="margin-top:24px;color:#3b82f6">Resumo por Centro de Custo</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Centro de Custo</th><th style="${th}">Qtd</th><th style="${th};text-align:right">Total</th></tr></thead><tbody>${centroLinhas}</tbody></table>`:''}
         ${r.maqRows.length? `<h3 style="margin-top:24px;color:#22c55e">Custo por Maquina</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Maquina</th><th style="${th}">Qtd</th><th style="${th};text-align:right">Total</th></tr></thead><tbody>${maqLinhas}</tbody></table>`:''}
       </body></html>`
@@ -816,8 +823,29 @@ export default function FinancePage({ profile, can }: Props) {
             <div className="grid grid-cols-2 gap-3 mb-3">
               <Input label="Data inicial" value={relFrom} onChange={(v:string)=>setRelFrom(v)} type="date" />
               <Input label="Data final" value={relTo} onChange={(v:string)=>setRelTo(v)} type="date" />
-              <Select label="Centro de Custo" value={relCentro} onChange={(v:string)=>setRelCentro(v)} options={[{value:'',label:'Todos os centros'}, ...centers.map((c:any)=>({value:c.id,label:`${c.codigo} - ${c.descricao}`}))]} />
               <Select label="Máquina" value={relMaquina} onChange={(v:string)=>setRelMaquina(v)} options={[{value:'',label:'Todas as máquinas'}, ...machines.map((m:any)=>({value:m.id,label:(m.code?m.code+' - ':'')+m.name}))]} />
+              <Select label="Tipo de relatório" value={relModo} onChange={(v:string)=>setRelModo(v as any)} options={[{value:'completo',label:'Total completo (cada lançamento)'},{value:'bruto',label:'Total bruto (só o total por centro)'}]} />
+            </div>
+            {/* Guia de centros de custo — marque um ou mais (vazio = todos) */}
+            <div style={{marginBottom:'12px'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'}}>
+                <span style={{fontSize:'11px',fontWeight:700,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'.4px'}}>Centros de custo {relCentros.length>0?`(${relCentros.length} selecionado(s))`:'(todos)'}</span>
+                {relCentros.length>0 && <button onClick={()=>setRelCentros([])} style={{fontSize:'11px',color:'var(--cy)',fontWeight:700,background:'none',border:'none',cursor:'pointer'}}>Limpar</button>}
+              </div>
+              <div style={{display:'flex',flexWrap:'wrap',gap:'6px',padding:'10px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
+                {centers.map((c:any)=>{
+                  const on = relCentros.includes(c.id)
+                  return (
+                    <button key={c.id}
+                      onClick={()=>setRelCentros(prev=> prev.includes(c.id) ? prev.filter(x=>x!==c.id) : [...prev, c.id])}
+                      style={{padding:'6px 11px',borderRadius:'999px',fontSize:'11px',fontWeight:700,cursor:'pointer',
+                        background:on?'#3b82f6':'transparent',color:on?'#fff':'var(--t2)',border:`1px solid ${on?'#3b82f6':'var(--bd)'}`}}>
+                      {on?'✓ ':''}{c.codigo} - {c.descricao}
+                    </button>
+                  )
+                })}
+                {centers.length===0 && <span style={{fontSize:'11px',color:'var(--t3)'}}>Nenhum centro cadastrado.</span>}
+              </div>
             </div>
             <div className="flex gap-2 flex-wrap">
               <Btn onClick={verRelatorio} variant="primary" size="md" disabled={gerando}>{gerando?'Carregando...':'🔍 Ver na Tela'}</Btn>
@@ -828,6 +856,7 @@ export default function FinancePage({ profile, can }: Props) {
 
           {relResult && (
             <div className="rounded-2xl p-4" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
+              {relResult.modo!=='bruto' && (<>
               <div style={{fontSize:'12px',fontWeight:700,color:'var(--cy)',marginBottom:'8px'}}>Contas do Período ({relResult.lista.length})</div>
               <div style={{overflowX:'auto'}}>
                 <table style={{width:'100%',borderCollapse:'collapse',fontSize:'11px'}}>
@@ -856,6 +885,11 @@ export default function FinancePage({ profile, can }: Props) {
                   </tbody>
                 </table>
               </div>
+              </>)}
+
+              {relResult.modo==='bruto' && (
+                <div style={{fontSize:'12px',fontWeight:700,color:'var(--cy)',marginBottom:'8px'}}>Total bruto por centro de custo — {relResult.centroRows.length} centro(s) · {moneyBR(relResult.total)}</div>
+              )}
 
               {relResult.centroRows.length>0 && (<>
                 <div style={{fontSize:'12px',fontWeight:700,color:'#3b82f6',margin:'16px 0 8px'}}>Resumo por Centro de Custo</div>
