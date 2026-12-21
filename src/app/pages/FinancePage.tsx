@@ -37,6 +37,7 @@ export default function FinancePage({ profile, can }: Props) {
   const [relModo, setRelModo] = useState<'completo'|'bruto'>('completo')  // completo = cada lançamento; bruto = só total por centro
   const [relMaquina, setRelMaquina] = useState('')
   const [relMesesMedia, setRelMesesMedia] = useState('')  // divisor p/ custo médio por centro (ex: 10 meses de produção)
+  const [relMesesSel, setRelMesesSel] = useState<string[]>([])  // meses soltos selecionados (YYYY-MM); vazio = usa período por data
   const [relResult, setRelResult] = useState<any>(null)
   // Fase 1 — contas a receber + fluxo de caixa
   const [recs, setRecs]         = useState<any[]>([])   // contas a receber
@@ -358,15 +359,25 @@ export default function FinancePage({ profile, can }: Props) {
 
   // Calcula os dados do relatorio (compartilhado: tela, PDF, impressao)
   async function calcularRelatorio() {
+    // meses soltos selecionados (YYYY-MM); quando há, o filtro é por esses meses e ignora data inicial/final
+    const mesesSel = relMesesSel.slice().sort()
+    const usaMeses = mesesSel.length>0
+    const mesOk = (d:string) => !usaMeses || mesesSel.includes((d||'').slice(0,7))
+
     let q = supabase.from('accounts_payable').select('*').order('due_date',{ascending:true}).limit(50000)
-    if (relFrom) q = q.gte('due_date', relFrom)
-    if (relTo)   q = q.lte('due_date', relTo)
+    if (usaMeses) {
+      // busca da 1ª à última data possível dos meses escolhidos; filtra em memória por mês
+      q = q.gte('due_date', mesesSel[0]+'-01').lte('due_date', mesesSel[mesesSel.length-1]+'-31')
+    } else {
+      if (relFrom) q = q.gte('due_date', relFrom)
+      if (relTo)   q = q.lte('due_date', relTo)
+    }
     // multi-seleção de centros: .in() quando há vários; mantém compatível com o Select antigo (relCentro)
     if (relCentros.length>0) q = q.in('centro_custo_id', relCentros)
     else if (relCentro) q = q.eq('centro_custo_id', relCentro)
     if (relMaquina) q = q.eq('machine_id', relMaquina)
     const { data: contas } = await q
-    let rows = contas || []
+    let rows = (contas || []).filter((b:any)=> mesOk(b.due_date))
 
     const nomeForn = (id:string) => { const s = suppliers.find((x:any)=>x.id===id); return s ? (s.nome_razao||s.nome_fantasia) : '—' }
     const nomeCentro = (id:string) => { const c = centers.find((x:any)=>x.id===id); return c ? `${c.codigo} - ${c.descricao}` : '—' }
@@ -389,9 +400,11 @@ export default function FinancePage({ profile, can }: Props) {
     }))
 
     // ── Despesas fixas (recorrentes) × nº de meses do período ──
-    // Nº de meses entre data inicial e final (inclusivo); sem datas = 1 mês.
+    // Com meses soltos: nº de meses = qtd selecionada. Senão: entre data inicial e final.
     let nMeses = 1
-    if (relFrom && relTo) {
+    if (usaMeses) {
+      nMeses = mesesSel.length
+    } else if (relFrom && relTo) {
       const [ya,ma] = relFrom.slice(0,7).split('-').map(Number)
       const [yb,mb] = relTo.slice(0,7).split('-').map(Number)
       nMeses = Math.max(1, (yb-ya)*12 + (mb-ma) + 1)
@@ -421,11 +434,11 @@ export default function FinancePage({ profile, can }: Props) {
     let fuelRows:any[] = []
     if (mostra008 && idsNoCusto.length>0) {
       let fq = supabase.from('fuel_records').select('record_date,machine_id,liters,total_value').not('machine_id','is',null).limit(50000)
-      if (relFrom) fq = fq.gte('record_date', relFrom)
-      if (relTo)   fq = fq.lte('record_date', relTo)
+      if (usaMeses) { fq = fq.gte('record_date', mesesSel[0]+'-01').lte('record_date', mesesSel[mesesSel.length-1]+'-31') }
+      else { if (relFrom) fq = fq.gte('record_date', relFrom); if (relTo) fq = fq.lte('record_date', relTo) }
       if (relMaquina) fq = fq.eq('machine_id', relMaquina)   // respeita filtro de máquina
       const { data: fuel } = await fq
-      fuelRows = (fuel||[]).filter((fr:any)=> idsNoCusto.includes(fr.machine_id))
+      fuelRows = (fuel||[]).filter((fr:any)=> idsNoCusto.includes(fr.machine_id) && mesOk(fr.record_date))
       const nomeCentro008 = nomeCentro(CENTRO_008)
       fuelRows.forEach((fr:any)=>{
         lista.push({
@@ -444,11 +457,9 @@ export default function FinancePage({ profile, can }: Props) {
     const mostra001 = relCentros.length>0 ? relCentros.includes(CENTRO_001) : (relCentro ? relCentro===CENTRO_001 : true)
     let madeiraRows:any[] = []
     if (mostra001 && !relMaquina) {   // madeira não tem máquina
-      const mesIni = (relFrom||'').slice(0,7)
-      const mesFim = (relTo||'').slice(0,7)
       let mq = supabase.from('estoque_madeira_mensal').select('mes,custo_materia_prima,toneladas_consumo').order('mes')
-      if (mesIni) mq = mq.gte('mes', mesIni)
-      if (mesFim) mq = mq.lte('mes', mesFim)
+      if (usaMeses) { mq = mq.in('mes', mesesSel) }
+      else { const mesIni=(relFrom||'').slice(0,7), mesFim=(relTo||'').slice(0,7); if (mesIni) mq = mq.gte('mes', mesIni); if (mesFim) mq = mq.lte('mes', mesFim) }
       const { data: mad } = await mq
       // dedup por mês (a tabela pode ter linha por company); fica com o maior custo do mês
       const porMes:Record<string,any> = {}
@@ -520,7 +531,7 @@ export default function FinancePage({ profile, can }: Props) {
       doc.setTextColor(249,115,22); doc.setFontSize(15); doc.setFont('helvetica','bold')
       doc.text('Industrial8 — Relatorio Financeiro', 12, 11)
       doc.setTextColor(200,200,200); doc.setFontSize(9); doc.setFont('helvetica','normal')
-      const periodo = (relFrom||relTo) ? `Periodo: ${relFrom?fmtDataBR(relFrom):'inicio'} a ${relTo?fmtDataBR(relTo):'hoje'}` : 'Todos os lancamentos'
+      const periodo = relMesesSel.length>0 ? `Meses: ${relMesesSel.slice().sort().join(', ')}` : (relFrom||relTo) ? `Periodo: ${relFrom?fmtDataBR(relFrom):'inicio'} a ${relTo?fmtDataBR(relTo):'hoje'}` : 'Todos os lancamentos'
       doc.text(periodo + ' | Gerado em ' + new Date().toLocaleDateString('pt-BR'), 12, 18)
       let y = 30
       if (r.modo!=='bruto') {
@@ -568,7 +579,7 @@ export default function FinancePage({ profile, can }: Props) {
     setGerando(true)
     try {
       const r = await calcularRelatorio()
-      const periodo = (relFrom||relTo) ? `Periodo: ${relFrom?fmtDataBR(relFrom):'inicio'} a ${relTo?fmtDataBR(relTo):'hoje'}` : 'Todos os lancamentos'
+      const periodo = relMesesSel.length>0 ? `Meses: ${relMesesSel.slice().sort().join(', ')}` : (relFrom||relTo) ? `Periodo: ${relFrom?fmtDataBR(relFrom):'inicio'} a ${relTo?fmtDataBR(relTo):'hoje'}` : 'Todos os lancamentos'
       const th='padding:6px 8px;background:#1e3a6e;color:#fff;font-size:11px;text-align:left'
       const td2='padding:5px 8px;border-bottom:1px solid #ddd;font-size:11px'
       const esc = (s:any) => String(s==null?'':s).replace(/[&<>"']/g, (c:string)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c))
@@ -948,6 +959,35 @@ export default function FinancePage({ profile, can }: Props) {
               <Select label="Tipo de relatório" value={relModo} onChange={(v:string)=>setRelModo(v as any)} options={[{value:'completo',label:'Total completo (cada lançamento)'},{value:'bruto',label:'Total bruto (só o total por centro)'}]} />
               <Input label="Meses para custo médio" value={relMesesMedia} onChange={(v:string)=>setRelMesesMedia(v)} type="text" inputMode="numeric" pattern="[0-9]*" placeholder="Ex: 10 (meses com produção)" />
             </div>
+
+            {/* Guia de MESES SOLTOS — marque os meses que quiser (não precisa ser em sequência). Vazio = usa as datas acima */}
+            <div style={{marginBottom:'12px'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'}}>
+                <span style={{fontSize:'11px',fontWeight:700,color:'var(--t2)',textTransform:'uppercase',letterSpacing:'.4px'}}>Meses {relMesesSel.length>0?`(${relMesesSel.length} selecionado(s) — ignora as datas acima)`:'(usando as datas acima)'}</span>
+                {relMesesSel.length>0 && <button onClick={()=>setRelMesesSel([])} style={{fontSize:'11px',color:'var(--cy)',fontWeight:700,background:'none',border:'none',cursor:'pointer'}}>Limpar</button>}
+              </div>
+              <div style={{display:'flex',flexWrap:'wrap',gap:'6px',padding:'10px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
+                {(() => {
+                  // últimos 18 meses a partir de hoje
+                  const hoje = new Date(); const meses:string[] = []
+                  for (let i=0;i<18;i++){ const d=new Date(hoje.getFullYear(),hoje.getMonth()-i,1); meses.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`) }
+                  const NOME=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']
+                  return meses.map(m=>{
+                    const on = relMesesSel.includes(m)
+                    const [y,mm] = m.split('-').map(Number)
+                    return (
+                      <button key={m}
+                        onClick={()=>setRelMesesSel(prev=> prev.includes(m) ? prev.filter(x=>x!==m) : [...prev, m])}
+                        style={{padding:'6px 11px',borderRadius:'999px',fontSize:'11px',fontWeight:700,cursor:'pointer',
+                          background:on?'#22c55e':'transparent',color:on?'#fff':'var(--t2)',border:`1px solid ${on?'#22c55e':'var(--bd)'}`}}>
+                        {on?'✓ ':''}{NOME[mm-1]}/{String(y).slice(2)}
+                      </button>
+                    )
+                  })
+                })()}
+              </div>
+            </div>
+
             {/* Guia de centros de custo — marque um ou mais (vazio = todos) */}
             <div style={{marginBottom:'12px'}}>
               <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'}}>
