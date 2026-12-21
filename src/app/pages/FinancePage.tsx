@@ -428,6 +428,34 @@ export default function FinancePage({ profile, can }: Props) {
       })
     }
 
+    // ── Matéria-prima (madeira consumida) → estoque_madeira_mensal.custo_materia_prima por mês ──
+    // Entra no centro 001 MATERIA PRIMA. Só busca quando o 001 está na seleção (ou nenhum = todos).
+    // Igual ao Gerencial: o custo da madeira vem do estoque mensal, não de contas a pagar.
+    const CENTRO_001 = 'f8760d62-e338-46dc-a1b0-51e6549dd8e4'
+    const mostra001 = relCentros.length>0 ? relCentros.includes(CENTRO_001) : (relCentro ? relCentro===CENTRO_001 : true)
+    let madeiraRows:any[] = []
+    if (mostra001 && !relMaquina) {   // madeira não tem máquina
+      const mesIni = (relFrom||'').slice(0,7)
+      const mesFim = (relTo||'').slice(0,7)
+      let mq = supabase.from('estoque_madeira_mensal').select('mes,custo_materia_prima,toneladas_consumo').order('mes')
+      if (mesIni) mq = mq.gte('mes', mesIni)
+      if (mesFim) mq = mq.lte('mes', mesFim)
+      const { data: mad } = await mq
+      // dedup por mês (a tabela pode ter linha por company); fica com o maior custo do mês
+      const porMes:Record<string,any> = {}
+      ;(mad||[]).forEach((r:any)=>{ const m=r.mes; if(!porMes[m] || Number(r.custo_materia_prima)>Number(porMes[m].custo_materia_prima)) porMes[m]=r })
+      madeiraRows = Object.values(porMes)
+      const nomeCentro001 = nomeCentro(CENTRO_001)
+      madeiraRows.forEach((r:any)=>{
+        lista.push({
+          due_date: r.mes+'-01', forn: '— (madeira)',
+          descricao: `Madeira consumida · ${r.mes}${r.toneladas_consumo?` (${Number(r.toneladas_consumo).toFixed(1)} t)`:''}`,
+          centro: nomeCentro001, maquina: '—',
+          valor: Number(r.custo_materia_prima)||0, status: 'Produção'
+        })
+      })
+    }
+
     const total = lista.reduce((s:number,b:any)=>s+b.valor,0)
 
     const porCentro:any = {}
@@ -436,6 +464,8 @@ export default function FinancePage({ profile, can }: Props) {
     fixasValidas.forEach((f:any)=>{ const k=nomeCentro(f.centro_custo_id); if(!porCentro[k]) porCentro[k]={qtd:0,val:0}; porCentro[k].qtd++; porCentro[k].val+=(Number(f.value)||0)*nMeses })
     // combustível (fuel_records) entra no resumo por centro no 008
     if (fuelRows.length>0) { const k=nomeCentro(CENTRO_008); if(!porCentro[k]) porCentro[k]={qtd:0,val:0}; fuelRows.forEach((fr:any)=>{ porCentro[k].qtd++; porCentro[k].val+=Number(fr.total_value)||0 }) }
+    // madeira (estoque_madeira_mensal) entra no resumo por centro no 001
+    if (madeiraRows.length>0) { const k=nomeCentro(CENTRO_001); if(!porCentro[k]) porCentro[k]={qtd:0,val:0}; madeiraRows.forEach((r:any)=>{ porCentro[k].qtd++; porCentro[k].val+=Number(r.custo_materia_prima)||0 }) }
     const centroRows = Object.keys(porCentro).map(k=>({nome:k,qtd:porCentro[k].qtd,val:porCentro[k].val})).sort((a:any,b:any)=>b.val-a.val)
 
     const porMaquina:any = {}
