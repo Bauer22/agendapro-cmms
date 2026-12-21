@@ -547,10 +547,6 @@ export default function DashPage({ profile, can, onNavigate }: Props) {
                     <div style={{fontSize:'10px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Despesas totais</div>
                     <div style={{fontSize:'16px',fontWeight:800,color:'var(--t1)',marginTop:'4px'}}>R$ {m3(custoM3Data.custoTotal)}</div>
                   </div>
-                  <div style={{flex:'1 1 100px',padding:'12px 14px',borderRadius:'12px',background:'var(--s2)',border:'1px solid var(--bd)'}}>
-                    <div style={{fontSize:'10px',color:'var(--t3)',textTransform:'uppercase',letterSpacing:'.5px',fontWeight:700}}>Produzido</div>
-                    <div style={{fontSize:'16px',fontWeight:800,color:'var(--t1)',marginTop:'4px'}}>{m3(custoM3Data.m3)} m³</div>
-                  </div>
                 </div>
               ) : (
                 <div style={{fontSize:'12px',color:'var(--t3)'}}>Sem dados de custo no período.</div>
