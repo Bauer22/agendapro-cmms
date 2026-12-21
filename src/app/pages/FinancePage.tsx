@@ -368,10 +368,37 @@ export default function FinancePage({ profile, can }: Props) {
       centro: nomeCentro(b.centro_custo_id), maquina: nomeMaquina(b.machine_id)||'—',
       valor: Number(b.valor)||0, status: stLabel(b.status)
     }))
+
+    // ── Despesas fixas (recorrentes) × nº de meses do período ──
+    // Nº de meses entre data inicial e final (inclusivo); sem datas = 1 mês.
+    let nMeses = 1
+    if (relFrom && relTo) {
+      const [ya,ma] = relFrom.slice(0,7).split('-').map(Number)
+      const [yb,mb] = relTo.slice(0,7).split('-').map(Number)
+      nMeses = Math.max(1, (yb-ya)*12 + (mb-ma) + 1)
+    }
+    const fixasAtivas = (fixed||[]).filter((f:any)=> f.active!==false)
+      .filter((f:any)=> relCentros.length>0 ? relCentros.includes(f.centro_custo_id)
+                       : relCentro ? f.centro_custo_id===relCentro : true)
+    // no modo "máquina" as fixas não têm máquina, então só entram quando não há filtro de máquina
+    const fixasValidas = relMaquina ? [] : fixasAtivas
+    fixasValidas.forEach((f:any)=>{
+      const vMes = Number(f.value)||0
+      const vTot = vMes * nMeses
+      lista.push({
+        due_date: relTo || relFrom || '', forn: '— (fixa)',
+        descricao: `${f.description||'Despesa fixa'}${nMeses>1?` (${nMeses} meses × ${moneyBR(vMes)})`:''}`,
+        centro: nomeCentro(f.centro_custo_id), maquina: '—',
+        valor: vTot, status: 'Fixa'
+      })
+    })
+
     const total = lista.reduce((s:number,b:any)=>s+b.valor,0)
 
     const porCentro:any = {}
     rows.forEach((b:any)=>{ const k=nomeCentro(b.centro_custo_id); if(!porCentro[k]) porCentro[k]={qtd:0,val:0}; porCentro[k].qtd++; porCentro[k].val+=Number(b.valor)||0 })
+    // fixas entram no resumo por centro também (modo bruto)
+    fixasValidas.forEach((f:any)=>{ const k=nomeCentro(f.centro_custo_id); if(!porCentro[k]) porCentro[k]={qtd:0,val:0}; porCentro[k].qtd++; porCentro[k].val+=(Number(f.value)||0)*nMeses })
     const centroRows = Object.keys(porCentro).map(k=>({nome:k,qtd:porCentro[k].qtd,val:porCentro[k].val})).sort((a:any,b:any)=>b.val-a.val)
 
     const porMaquina:any = {}
