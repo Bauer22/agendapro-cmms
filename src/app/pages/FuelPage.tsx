@@ -7,7 +7,7 @@ import toast from 'react-hot-toast'
 import type { UserProfile } from '@/types'
 
 interface Props { profile: UserProfile|null; can:(p:string)=>boolean }
-type Tab = 'abast'|'entradas'|'despesas'|'placas'|'relatorio'
+type Tab = 'abast'|'entradas'|'despesas'|'placas'|'relatorio'|'custo'
 
 const EXP_CATS = ['Manutenção','Pneus','Seguro','IPVA','Licenciamento','Multa','Lavagem','Peças','Outros']
 const money = (v:number) => `R$ ${(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}`
@@ -40,12 +40,26 @@ export default function FuelPage({ profile, can }: Props) {
   async function loadMeta() {
     const [v, m, mot, forn] = await Promise.all([
       supabase.from('veiculos').select('id,placa,tipo,transportador_id,transportador_nome').eq('status',true).order('placa'),
-      supabase.from('machines').select('id,name,icon'),
+      supabase.from('machines').select('id,name,icon,code,entra_no_custo').order('name'),
       supabase.from('cadastros').select('id,nome_razao').eq('is_motorista',true).eq('status',true),
       supabase.from('cadastros').select('id,nome_razao').eq('is_fornecedor',true).eq('status',true),
     ])
     setVeiculos(v.data||[]); setMachines(m.data||[])
     setMotoristas(mot.data||[]); setFornecedores(forn.data||[])
+  }
+
+  // Liga/desliga uma máquina do custo mensal de combustível (coluna machines.entra_no_custo).
+  // A view v_custo_m3_mensal só soma abastecimentos de máquinas com entra_no_custo = true.
+  async function toggleCusto(m:any) {
+    const novo = m.entra_no_custo===false ? true : false
+    setMachines(prev => prev.map((x:any)=> x.id===m.id ? {...x, entra_no_custo: novo} : x))  // otimista
+    const { error } = await supabase.from('machines').update({ entra_no_custo: novo }).eq('id', m.id)
+    if (error) {
+      setMachines(prev => prev.map((x:any)=> x.id===m.id ? {...x, entra_no_custo: !novo} : x))  // desfaz
+      toast.error('Erro: '+error.message)
+    } else {
+      toast.success(`${m.name}: ${novo?'entra':'NÃO entra'} no custo`)
+    }
   }
 
   async function loadAll() {
@@ -384,14 +398,15 @@ export default function FuelPage({ profile, can }: Props) {
     } catch(e:any) { toast.error('Erro ao gerar PDF: '+e.message) }
   }
 
-  const TABS: [Tab,string][] = [['abast','⛽ Abastec.'],['entradas','📥 Entradas'],['despesas','🔧 Despesas'],['placas','🚛 Por Placa'],['relatorio','📊 Relatório']]
+  const TABS: [Tab,string][] = [['abast','⛽ Abastec.'],['entradas','📥 Entradas'],['despesas','🔧 Despesas'],['placas','🚛 Por Placa'],['relatorio','📊 Relatório'],['custo','💰 Máq. no custo']]
 
   return (
     <div className="page-enter p-3">
       {dialog}
       <SH label="⛽ Combustível" action={
-        (tab==='relatorio'||tab==='placas') ? <Btn onClick={tab==='placas'?exportPlacasPDF:exportPDF} variant="primary" size="sm">📄 PDF</Btn>
-                                            : <Btn onClick={openNew} variant="primary" size="sm">+ Novo</Btn>
+        tab==='custo' ? null
+        : (tab==='relatorio'||tab==='placas') ? <Btn onClick={tab==='placas'?exportPlacasPDF:exportPDF} variant="primary" size="sm">📄 PDF</Btn>
+                                              : <Btn onClick={openNew} variant="primary" size="sm">+ Novo</Btn>
       } />
 
       {/* KPIs de estoque */}
@@ -706,6 +721,42 @@ export default function FuelPage({ profile, can }: Props) {
               </div>
             )}
           </>
+        )}
+
+        {/* ═══ MÁQUINAS NO CUSTO ═══ */}
+        {tab==='custo' && (
+          <div className="rounded-xl p-3" style={{background:'var(--s1)',border:'1px solid var(--bd)'}}>
+            <div style={{fontSize:'13px',fontWeight:700,color:'var(--t1)',marginBottom:'4px'}}>Máquinas que entram no custo de combustível</div>
+            <div style={{fontSize:'11px',color:'var(--t3)',marginBottom:'12px'}}>Ligado = o combustível desta máquina soma no custo/m³ mensal. Desligado = não entra. Afeta o Gerencial na hora.</div>
+            {machines.length===0 ? <Empty icon="⚙️" text="Nenhuma máquina cadastrada." /> : (
+              <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+                {machines.map((m:any)=>{
+                  const on = m.entra_no_custo!==false
+                  return (
+                    <div key={m.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'10px',
+                      padding:'10px 12px',borderRadius:'12px',background:'var(--s2)',border:`1px solid ${on?'rgba(34,197,94,.35)':'var(--bd)'}`}}>
+                      <div style={{display:'flex',alignItems:'center',gap:'10px',minWidth:0}}>
+                        <span style={{fontSize:'18px'}}>{m.icon||'⚙️'}</span>
+                        <div style={{minWidth:0}}>
+                          <div style={{fontSize:'13px',fontWeight:700,color:'var(--t1)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{m.name}</div>
+                          {m.code && <div style={{fontSize:'10px',color:'var(--t3)'}}>{m.code}</div>}
+                        </div>
+                      </div>
+                      <button onClick={()=>toggleCusto(m)}
+                        style={{flexShrink:0,display:'flex',alignItems:'center',gap:'7px',padding:'6px 12px',borderRadius:'999px',
+                          cursor:'pointer',fontSize:'11px',fontWeight:800,border:`1px solid ${on?'#22c55e':'var(--bd)'}`,
+                          background: on?'rgba(34,197,94,.14)':'transparent', color: on?'#22c55e':'var(--t3)'}}>
+                        <span style={{width:'30px',height:'16px',borderRadius:'999px',background:on?'#22c55e':'var(--bd)',position:'relative',transition:'background .15s'}}>
+                          <span style={{position:'absolute',top:'2px',left:on?'16px':'2px',width:'12px',height:'12px',borderRadius:'50%',background:'#fff',transition:'left .15s'}} />
+                        </span>
+                        {on?'No custo':'Fora'}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
         )}
       </>}
 
