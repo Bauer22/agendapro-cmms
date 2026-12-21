@@ -73,6 +73,15 @@ export default function FinancePage({ profile, can }: Props) {
         supabase.from('cost_centers').select('*').eq('active', true),
       ])
       setFixed(f.data||[]); setCenters(c2.data||[])
+    } else if (tab === 'relatorios') {
+      // o relatório precisa de centros, fixas, máquinas e fornecedores juntos
+      const [c, f, m, s] = await Promise.all([
+        supabase.from('cost_centers').select('*').order('codigo'),
+        supabase.from('fixed_expenses').select('*').order('description'),
+        supabase.from('machines').select('id,code,name').order('name'),
+        supabase.from('cadastros').select('id,nome_razao,nome_fantasia').eq('is_fornecedor',true).eq('status',true),
+      ])
+      setCenters(c.data||[]); setFixed(f.data||[]); setMachines(m.data||[]); setSuppliers(s.data||[])
     } else {
       const { data } = await supabase.from('cost_centers').select('*').order('codigo')
       setCenters(data||[])
@@ -411,7 +420,7 @@ export default function FinancePage({ profile, can }: Props) {
     const centroMediaRows = centroRows.map((c:any)=>({ nome:c.nome, total:c.val, media: c.val / mesesMedia }))
     const mediaGeral = { total, media: total / mesesMedia }
 
-    return { lista, total, centroRows, maqRows, modo: relModo, mesesMedia, centroMediaRows, mediaGeral }
+    return { lista, total, centroRows, maqRows, modo: relModo, mesesMedia, centroMediaRows, mediaGeral, maquinaSel: !!relMaquina }
   }
 
   const moneyBR = (v:any) => 'R$ ' + Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
@@ -473,7 +482,7 @@ export default function FinancePage({ profile, can }: Props) {
           theme:'grid', styles:{fontSize:8}, headStyles:{fillColor:[232,130,44]} })
         y = (doc as any).lastAutoTable.finalY + 10
       }
-      if (r.maqRows.length>0) {
+      if (r.maquinaSel && r.maqRows.length>0) {
         if (y>250){doc.addPage();y=20}
         doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(0,0,0)
         doc.text('Custo por Maquina', 12, y)
@@ -504,7 +513,7 @@ export default function FinancePage({ profile, can }: Props) {
         ${r.modo!=='bruto' ? `<table style="width:100%;border-collapse:collapse;margin-top:10px"><thead><tr><th style="${th}">Vencimento</th><th style="${th}">Fornecedor</th><th style="${th}">Descricao</th><th style="${th}">Centro</th><th style="${th}">Maquina</th><th style="${th};text-align:right">Valor</th><th style="${th}">Status</th></tr></thead><tbody>${linhas}<tr><td colspan="5" style="${td2};font-weight:bold;text-align:right">TOTAL</td><td style="${td2};font-weight:bold;text-align:right">${moneyBR(r.total)}</td><td></td></tr></tbody></table>` : `<div style="margin-top:12px;font-size:13px;font-weight:bold">Total bruto por centro de custo · ${moneyBR(r.total)}</div>`}
         ${r.centroRows.length? `<h3 style="margin-top:24px;color:#3b82f6">Resumo por Centro de Custo</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Centro de Custo</th><th style="${th}">Qtd</th><th style="${th};text-align:right">Total</th></tr></thead><tbody>${centroLinhas}</tbody></table>`:''}
         ${(r.centroMediaRows&&r.centroMediaRows.length)? `<h3 style="margin-top:24px;color:#e8822c">Custo medio por Centro de Custo <span style="font-size:12px;color:#888">(÷ ${r.mesesMedia} meses)</span></h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Centro de Custo</th><th style="${th};text-align:right">Total no periodo</th><th style="${th};text-align:right">Media / mes</th></tr></thead><tbody>${mediaLinhas}</tbody></table>`:''}
-        ${r.maqRows.length? `<h3 style="margin-top:24px;color:#22c55e">Custo por Maquina</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Maquina</th><th style="${th}">Qtd</th><th style="${th};text-align:right">Total</th></tr></thead><tbody>${maqLinhas}</tbody></table>`:''}
+        ${(r.maquinaSel && r.maqRows.length)? `<h3 style="margin-top:24px;color:#22c55e">Custo por Maquina</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Maquina</th><th style="${th}">Qtd</th><th style="${th};text-align:right">Total</th></tr></thead><tbody>${maqLinhas}</tbody></table>`:''}
       </body></html>`
       const w = window.open('','_blank')
       if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(()=>w.print(),300) }
@@ -970,7 +979,7 @@ export default function FinancePage({ profile, can }: Props) {
                 </table>
               </>)}
 
-              {relResult.maqRows.length>0 && (<>
+              {relResult.maquinaSel && relResult.maqRows.length>0 && (<>
                 <div style={{fontSize:'12px',fontWeight:700,color:'#22c55e',margin:'16px 0 8px'}}>Custo por Máquina</div>
                 <table style={{width:'100%',borderCollapse:'collapse',fontSize:'11px'}}>
                   <thead><tr style={{background:'var(--s2)'}}><th style={{padding:'6px 8px',textAlign:'left',color:'var(--t2)'}}>Máquina</th><th style={{padding:'6px 8px',textAlign:'left',color:'var(--t2)'}}>Qtd</th><th style={{padding:'6px 8px',textAlign:'right',color:'var(--t2)'}}>Total</th></tr></thead>
