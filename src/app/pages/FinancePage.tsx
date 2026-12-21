@@ -54,7 +54,7 @@ export default function FinancePage({ profile, can }: Props) {
         supabase.from('accounts_payable').select('*').order('created_at',{ascending:false}),
         supabase.from('cost_centers').select('*').eq('active', true),
         supabase.from('cadastros').select('id,nome_razao,nome_fantasia').eq('is_fornecedor',true).eq('status',true),
-        supabase.from('machines').select('id,code,name').order('name'),
+        supabase.from('machines').select('id,code,name,entra_no_custo').order('name'),
       ])
       setBills(b.data||[]); setCenters(c.data||[]); setSuppliers(s.data||[]); setMachines(m.data||[])
     } else if (tab === 'receber') {
@@ -78,7 +78,7 @@ export default function FinancePage({ profile, can }: Props) {
       const [c, f, m, s] = await Promise.all([
         supabase.from('cost_centers').select('*').order('codigo'),
         supabase.from('fixed_expenses').select('*').order('description'),
-        supabase.from('machines').select('id,code,name').order('name'),
+        supabase.from('machines').select('id,code,name,entra_no_custo').order('name'),
         supabase.from('cadastros').select('id,nome_razao,nome_fantasia').eq('is_fornecedor',true).eq('status',true),
       ])
       setCenters(c.data||[]); setFixed(f.data||[]); setMachines(m.data||[]); setSuppliers(s.data||[])
@@ -403,16 +403,45 @@ export default function FinancePage({ profile, can }: Props) {
       })
     })
 
+    // ── Combustível das máquinas (fuel_records) → entra como centro 008 COMBUSTIVEL MAQUINAS ──
+    // Só máquinas marcadas "no custo" (machines.entra_no_custo), igual à view do Gerencial.
+    // Só busca quando o 008 está na seleção (ou nenhum centro selecionado = todos).
+    const CENTRO_008 = 'e38213e0-5175-4540-86df-9af9cd57f700'
+    const mostra008 = relCentros.length>0 ? relCentros.includes(CENTRO_008) : (relCentro ? relCentro===CENTRO_008 : true)
+    const idsNoCusto = (machines||[]).filter((m:any)=> m.entra_no_custo!==false).map((m:any)=>m.id)
+    let fuelRows:any[] = []
+    if (mostra008 && idsNoCusto.length>0) {
+      let fq = supabase.from('fuel_records').select('record_date,machine_id,liters,total_value').not('machine_id','is',null).limit(50000)
+      if (relFrom) fq = fq.gte('record_date', relFrom)
+      if (relTo)   fq = fq.lte('record_date', relTo)
+      if (relMaquina) fq = fq.eq('machine_id', relMaquina)   // respeita filtro de máquina
+      const { data: fuel } = await fq
+      fuelRows = (fuel||[]).filter((fr:any)=> idsNoCusto.includes(fr.machine_id))
+      const nomeCentro008 = nomeCentro(CENTRO_008)
+      fuelRows.forEach((fr:any)=>{
+        lista.push({
+          due_date: fr.record_date, forn: '— (combustível)',
+          descricao: `Abastecimento${nomeMaquina(fr.machine_id)?` · ${nomeMaquina(fr.machine_id)}`:''}${fr.liters?` (${Number(fr.liters).toFixed(1)} L)`:''}`,
+          centro: nomeCentro008, maquina: nomeMaquina(fr.machine_id)||'—',
+          valor: Number(fr.total_value)||0, status: 'Abastec.'
+        })
+      })
+    }
+
     const total = lista.reduce((s:number,b:any)=>s+b.valor,0)
 
     const porCentro:any = {}
     rows.forEach((b:any)=>{ const k=nomeCentro(b.centro_custo_id); if(!porCentro[k]) porCentro[k]={qtd:0,val:0}; porCentro[k].qtd++; porCentro[k].val+=Number(b.valor)||0 })
     // fixas entram no resumo por centro também (modo bruto)
     fixasValidas.forEach((f:any)=>{ const k=nomeCentro(f.centro_custo_id); if(!porCentro[k]) porCentro[k]={qtd:0,val:0}; porCentro[k].qtd++; porCentro[k].val+=(Number(f.value)||0)*nMeses })
+    // combustível (fuel_records) entra no resumo por centro no 008
+    if (fuelRows.length>0) { const k=nomeCentro(CENTRO_008); if(!porCentro[k]) porCentro[k]={qtd:0,val:0}; fuelRows.forEach((fr:any)=>{ porCentro[k].qtd++; porCentro[k].val+=Number(fr.total_value)||0 }) }
     const centroRows = Object.keys(porCentro).map(k=>({nome:k,qtd:porCentro[k].qtd,val:porCentro[k].val})).sort((a:any,b:any)=>b.val-a.val)
 
     const porMaquina:any = {}
     rows.forEach((b:any)=>{ const nm=nomeMaquina(b.machine_id); if(nm){ if(!porMaquina[nm]) porMaquina[nm]={qtd:0,val:0}; porMaquina[nm].qtd++; porMaquina[nm].val+=Number(b.valor)||0 } })
+    // combustível por máquina entra no custo por máquina
+    fuelRows.forEach((fr:any)=>{ const nm=nomeMaquina(fr.machine_id); if(nm){ if(!porMaquina[nm]) porMaquina[nm]={qtd:0,val:0}; porMaquina[nm].qtd++; porMaquina[nm].val+=Number(fr.total_value)||0 } })
     const maqRows = Object.keys(porMaquina).map(k=>({nome:k,qtd:porMaquina[k].qtd,val:porMaquina[k].val})).sort((a:any,b:any)=>b.val-a.val)
 
     // ── Custo médio por centro de custo (total ÷ nº de meses que o usuário escolher) ──
