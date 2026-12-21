@@ -373,8 +373,17 @@ export default function FinancePage({ profile, can }: Props) {
     const nomeMaquina = (id:string) => { const m = machines.find((x:any)=>x.id===id); return m ? ((m.code?m.code+' - ':'')+m.name) : null }
     const stLabel = (s:string) => s==='paid'?'Pago':s==='pending'?'Pendente':s==='overdue'?'Vencido':s==='cancelled'?'Cancelado':(s||'—')
 
+    // descrição completa: junta nº documento + descrição + observação/PIX (tudo que o card mostra)
+    const descCompleta = (b:any) => {
+      const partes = [
+        b.numero_documento ? `Nº ${b.numero_documento}` : '',
+        b.descricao || '',
+        b.observacao || '',
+      ].filter(Boolean)
+      return partes.join(' · ') || '—'
+    }
     const lista = rows.map((b:any)=>({
-      due_date: b.due_date, forn: nomeForn(b.fornecedor_id), descricao: b.descricao||'—',
+      due_date: b.due_date, forn: nomeForn(b.fornecedor_id), descricao: descCompleta(b),
       centro: nomeCentro(b.centro_custo_id), maquina: nomeMaquina(b.machine_id)||'—',
       valor: Number(b.valor)||0, status: stLabel(b.status)
     }))
