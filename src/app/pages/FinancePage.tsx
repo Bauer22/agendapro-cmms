@@ -36,6 +36,7 @@ export default function FinancePage({ profile, can }: Props) {
   const [relCentros, setRelCentros] = useState<string[]>([])   // multi-seleção de centros de custo
   const [relModo, setRelModo] = useState<'completo'|'bruto'>('completo')  // completo = cada lançamento; bruto = só total por centro
   const [relMaquina, setRelMaquina] = useState('')
+  const [relMesesMedia, setRelMesesMedia] = useState('')  // divisor p/ custo médio por centro (ex: 10 meses de produção)
   const [relResult, setRelResult] = useState<any>(null)
   // Fase 1 — contas a receber + fluxo de caixa
   const [recs, setRecs]         = useState<any[]>([])   // contas a receber
@@ -405,7 +406,12 @@ export default function FinancePage({ profile, can }: Props) {
     rows.forEach((b:any)=>{ const nm=nomeMaquina(b.machine_id); if(nm){ if(!porMaquina[nm]) porMaquina[nm]={qtd:0,val:0}; porMaquina[nm].qtd++; porMaquina[nm].val+=Number(b.valor)||0 } })
     const maqRows = Object.keys(porMaquina).map(k=>({nome:k,qtd:porMaquina[k].qtd,val:porMaquina[k].val})).sort((a:any,b:any)=>b.val-a.val)
 
-    return { lista, total, centroRows, maqRows, modo: relModo }
+    // ── Custo médio por centro de custo (total ÷ nº de meses que o usuário escolher) ──
+    const mesesMedia = Math.max(1, parseInt(relMesesMedia) || nMeses)
+    const centroMediaRows = centroRows.map((c:any)=>({ nome:c.nome, total:c.val, media: c.val / mesesMedia }))
+    const mediaGeral = { total, media: total / mesesMedia }
+
+    return { lista, total, centroRows, maqRows, modo: relModo, mesesMedia, centroMediaRows, mediaGeral }
   }
 
   const moneyBR = (v:any) => 'R$ ' + Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})
@@ -458,6 +464,15 @@ export default function FinancePage({ profile, can }: Props) {
         autoTable(doc, { startY:y+3, head:[['Centro de Custo','Qtd','Total']], body:r.centroRows.map((c:any)=>[c.nome,String(c.qtd),moneyBR(c.val)]), theme:'grid', styles:{fontSize:8}, headStyles:{fillColor:[59,130,246]} })
         y = (doc as any).lastAutoTable.finalY + 10
       }
+      if (r.centroMediaRows && r.centroMediaRows.length>0) {
+        if (y>240){doc.addPage();y=20}
+        doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(0,0,0)
+        doc.text(`Custo medio por Centro de Custo (÷ ${r.mesesMedia} meses)`, 12, y)
+        autoTable(doc, { startY:y+3, head:[['Centro de Custo','Total no periodo','Media / mes']],
+          body:[...r.centroMediaRows.map((c:any)=>[c.nome, moneyBR(c.total), moneyBR(c.media)]), ['TOTAL', moneyBR(r.mediaGeral.total), moneyBR(r.mediaGeral.media)]],
+          theme:'grid', styles:{fontSize:8}, headStyles:{fillColor:[232,130,44]} })
+        y = (doc as any).lastAutoTable.finalY + 10
+      }
       if (r.maqRows.length>0) {
         if (y>250){doc.addPage();y=20}
         doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(0,0,0)
@@ -483,10 +498,12 @@ export default function FinancePage({ profile, can }: Props) {
       const linhas = r.lista.map((b:any)=>`<tr><td style="${td2}">${fmtDataBR(b.due_date)}</td><td style="${td2}">${esc(b.forn)}</td><td style="${td2}">${esc(b.descricao)}</td><td style="${td2}">${esc(b.centro)}</td><td style="${td2}">${esc(b.maquina)}</td><td style="${td2};text-align:right">${moneyBR(b.valor)}</td><td style="${td2}">${esc(b.status)}</td></tr>`).join('')
       const centroLinhas = r.centroRows.map((c:any)=>`<tr><td style="${td2}">${esc(c.nome)}</td><td style="${td2}">${c.qtd}</td><td style="${td2};text-align:right">${moneyBR(c.val)}</td></tr>`).join('')
       const maqLinhas = r.maqRows.map((m:any)=>`<tr><td style="${td2}">${esc(m.nome)}</td><td style="${td2}">${m.qtd}</td><td style="${td2};text-align:right">${moneyBR(m.val)}</td></tr>`).join('')
+      const mediaLinhas = (r.centroMediaRows||[]).map((c:any)=>`<tr><td style="${td2}">${esc(c.nome)}</td><td style="${td2};text-align:right">${moneyBR(c.total)}</td><td style="${td2};text-align:right;font-weight:bold">${moneyBR(c.media)}</td></tr>`).join('') + `<tr style="font-weight:bold"><td style="${td2}">TOTAL</td><td style="${td2};text-align:right">${moneyBR(r.mediaGeral?.total||0)}</td><td style="${td2};text-align:right">${moneyBR(r.mediaGeral?.media||0)}</td></tr>`
       const html = `<html><head><title>Relatorio Financeiro</title></head><body style="font-family:Arial,sans-serif;max-width:800px;margin:20px auto;color:#111">
         <div style="background:#060d1a;color:#fff;padding:16px;border-radius:8px 8px 0 0"><h2 style="margin:0;color:#f97316">Industrial8 — Relatorio Financeiro</h2><div style="font-size:12px;color:#ccc">${periodo} · Impresso em ${new Date().toLocaleString('pt-BR')}</div></div>
         ${r.modo!=='bruto' ? `<table style="width:100%;border-collapse:collapse;margin-top:10px"><thead><tr><th style="${th}">Vencimento</th><th style="${th}">Fornecedor</th><th style="${th}">Descricao</th><th style="${th}">Centro</th><th style="${th}">Maquina</th><th style="${th};text-align:right">Valor</th><th style="${th}">Status</th></tr></thead><tbody>${linhas}<tr><td colspan="5" style="${td2};font-weight:bold;text-align:right">TOTAL</td><td style="${td2};font-weight:bold;text-align:right">${moneyBR(r.total)}</td><td></td></tr></tbody></table>` : `<div style="margin-top:12px;font-size:13px;font-weight:bold">Total bruto por centro de custo · ${moneyBR(r.total)}</div>`}
         ${r.centroRows.length? `<h3 style="margin-top:24px;color:#3b82f6">Resumo por Centro de Custo</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Centro de Custo</th><th style="${th}">Qtd</th><th style="${th};text-align:right">Total</th></tr></thead><tbody>${centroLinhas}</tbody></table>`:''}
+        ${(r.centroMediaRows&&r.centroMediaRows.length)? `<h3 style="margin-top:24px;color:#e8822c">Custo medio por Centro de Custo <span style="font-size:12px;color:#888">(÷ ${r.mesesMedia} meses)</span></h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Centro de Custo</th><th style="${th};text-align:right">Total no periodo</th><th style="${th};text-align:right">Media / mes</th></tr></thead><tbody>${mediaLinhas}</tbody></table>`:''}
         ${r.maqRows.length? `<h3 style="margin-top:24px;color:#22c55e">Custo por Maquina</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Maquina</th><th style="${th}">Qtd</th><th style="${th};text-align:right">Total</th></tr></thead><tbody>${maqLinhas}</tbody></table>`:''}
       </body></html>`
       const w = window.open('','_blank')
@@ -852,6 +869,7 @@ export default function FinancePage({ profile, can }: Props) {
               <Input label="Data final" value={relTo} onChange={(v:string)=>setRelTo(v)} type="date" />
               <Select label="Máquina" value={relMaquina} onChange={(v:string)=>setRelMaquina(v)} options={[{value:'',label:'Todas as máquinas'}, ...machines.map((m:any)=>({value:m.id,label:(m.code?m.code+' - ':'')+m.name}))]} />
               <Select label="Tipo de relatório" value={relModo} onChange={(v:string)=>setRelModo(v as any)} options={[{value:'completo',label:'Total completo (cada lançamento)'},{value:'bruto',label:'Total bruto (só o total por centro)'}]} />
+              <Input label="Meses para custo médio" value={relMesesMedia} onChange={(v:string)=>setRelMesesMedia(v)} type="text" inputMode="numeric" pattern="[0-9]*" placeholder="Ex: 10 (meses com produção)" />
             </div>
             {/* Guia de centros de custo — marque um ou mais (vazio = todos) */}
             <div style={{marginBottom:'12px'}}>
@@ -923,6 +941,32 @@ export default function FinancePage({ profile, can }: Props) {
                 <table style={{width:'100%',borderCollapse:'collapse',fontSize:'11px'}}>
                   <thead><tr style={{background:'var(--s2)'}}><th style={{padding:'6px 8px',textAlign:'left',color:'var(--t2)'}}>Centro</th><th style={{padding:'6px 8px',textAlign:'left',color:'var(--t2)'}}>Qtd</th><th style={{padding:'6px 8px',textAlign:'right',color:'var(--t2)'}}>Total</th></tr></thead>
                   <tbody>{relResult.centroRows.map((c:any,i:number)=>(<tr key={i} style={{borderBottom:'1px solid var(--bd)'}}><td style={{padding:'5px 8px',color:'var(--t1)'}}>{c.nome}</td><td style={{padding:'5px 8px',color:'var(--t1)'}}>{c.qtd}</td><td style={{padding:'5px 8px',textAlign:'right',color:'var(--t1)'}}>{moneyBR(c.val)}</td></tr>))}</tbody>
+                </table>
+              </>)}
+
+              {relResult.centroMediaRows && relResult.centroMediaRows.length>0 && (<>
+                <div style={{fontSize:'12px',fontWeight:700,color:'#e8822c',margin:'16px 0 4px'}}>Custo médio por centro de custo</div>
+                <div style={{fontSize:'10.5px',color:'var(--t3)',marginBottom:'8px'}}>Total ÷ {relResult.mesesMedia} {relResult.mesesMedia===1?'mês':'meses'} de produção</div>
+                <table style={{width:'100%',borderCollapse:'collapse',fontSize:'11px'}}>
+                  <thead><tr style={{background:'var(--s2)'}}>
+                    <th style={{padding:'6px 8px',textAlign:'left',color:'var(--t2)'}}>Centro</th>
+                    <th style={{padding:'6px 8px',textAlign:'right',color:'var(--t2)'}}>Total no período</th>
+                    <th style={{padding:'6px 8px',textAlign:'right',color:'var(--t2)'}}>Média / mês</th>
+                  </tr></thead>
+                  <tbody>
+                    {relResult.centroMediaRows.map((c:any,i:number)=>(
+                      <tr key={i} style={{borderBottom:'1px solid var(--bd)'}}>
+                        <td style={{padding:'5px 8px',color:'var(--t1)'}}>{c.nome}</td>
+                        <td style={{padding:'5px 8px',textAlign:'right',color:'var(--t1)'}}>{moneyBR(c.total)}</td>
+                        <td style={{padding:'5px 8px',textAlign:'right',fontWeight:700,color:'#e8822c'}}>{moneyBR(c.media)}</td>
+                      </tr>
+                    ))}
+                    <tr style={{background:'var(--s2)',fontWeight:700}}>
+                      <td style={{padding:'6px 8px',color:'var(--t1)'}}>TOTAL</td>
+                      <td style={{padding:'6px 8px',textAlign:'right',color:'var(--t1)'}}>{moneyBR(relResult.mediaGeral.total)}</td>
+                      <td style={{padding:'6px 8px',textAlign:'right',color:'#e8822c'}}>{moneyBR(relResult.mediaGeral.media)}</td>
+                    </tr>
+                  </tbody>
                 </table>
               </>)}
 
