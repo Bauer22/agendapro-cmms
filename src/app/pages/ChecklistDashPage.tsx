@@ -224,7 +224,8 @@ export default function ChecklistDashPage({ profile, can }: Props) {
 
       // monta o resumo
       const R: Record<string, any> = {}
-      const get = (nome:string) => (R[nome] = R[nome] || { nome, checklists:0, nc:0, ocorr:0, litrosOleo:0, reposicoes:0, manut:0, trocaOleoFiltro:0, mangueira:0 })
+      const get = (nome:string) => (R[nome] = R[nome] || { nome, checklists:0, nc:0, ocorr:0, litrosOleo:0, porOleo:{} as Record<string,number>, reposicoes:0, manut:0, trocaOleoFiltro:0, mangueira:0 })
+      const addOleo = (r:any, sub:string, litros:number)=>{ const k=sub||'outro'; r.porOleo[k]=(r.porOleo[k]||0)+litros }
 
       // checklists + NC por máquina
       lista.forEach(p=>{ const r=get(p.machine_nome||'—'); r.checklists++; r.nc += (p.n_nao||0) })
@@ -235,7 +236,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
         const pre = preById[rd.preenchimento_id]; if(!pre) return
         const r = get(pre.machine_nome||'—')
         const lit = Number(rd.litros)||0
-        if (lit>0) { r.litrosOleo += lit; r.reposicoes++ }
+        if (lit>0) { r.litrosOleo += lit; r.reposicoes++; addOleo(r,'outro',lit) }  // resposta de checklist não tem subtipo
       })
       // manutenções e trocas de óleo/filtro por máquina (work_orders)
       ;(wos||[]).forEach((w:any)=>{
@@ -247,7 +248,7 @@ export default function ChecklistDashPage({ profile, can }: Props) {
       ;(reposDet||[]).forEach((rp:any)=>{
         const r = get(rp.machine_nome||'—')
         const qt = Number(rp.quantidade)||1
-        if (rp.tipo==='oleo')      { const l=Number(rp.litros)||0; if(l>0){ r.litrosOleo+=l; r.reposicoes++ } }
+        if (rp.tipo==='oleo')      { const l=Number(rp.litros)||0; if(l>0){ r.litrosOleo+=l; r.reposicoes++; addOleo(r, rp.subtipo||'outro', l) } }
         else if (rp.tipo==='mangueira') { r.mangueira += qt }
         else if (rp.tipo==='filtro')    { r.trocaOleoFiltro += qt }
         // óleo que também troca filtro já conta em óleo; 'outro' não entra em coluna específica
@@ -396,7 +397,23 @@ export default function ChecklistDashPage({ profile, can }: Props) {
                       <td style={{textAlign:'center',fontWeight:800,color:m.nc>0?'#ef4444':'var(--t3)'}}>{m.nc||'—'}</td>
                       <td style={{textAlign:'center',fontWeight:800,color:m.ocorr>0?'#f59e0b':'var(--t3)'}}>{m.ocorr||'—'}</td>
                       <td style={{textAlign:'center',color:'var(--t2)'}}>{m.reposicoes||'—'}</td>
-                      <td style={{textAlign:'center',fontWeight:700,color:m.litrosOleo>0?'#3b82f6':'var(--t3)'}}>{m.litrosOleo>0?`${m.litrosOleo.toFixed(1)} L`:'—'}</td>
+                      <td style={{textAlign:'center',fontWeight:700,color:m.litrosOleo>0?'#3b82f6':'var(--t3)'}}>
+                        {m.litrosOleo>0 ? (()=>{
+                          const SHORT:Record<string,string>={'15w40':'15W40','hidraulico68':'Hidr.68','dot4':'DOT4','torque10w30':'Torque','outro':'Outro'}
+                          const ORD=['15w40','hidraulico68','dot4','torque10w30','outro']
+                          const linhas=ORD.filter(k=>(m.porOleo?.[k]||0)>0)
+                          return (
+                            <div style={{display:'flex',flexDirection:'column',gap:'1px',lineHeight:1.25}}>
+                              {linhas.map(k=>(
+                                <span key={k} style={{fontSize:'11px',whiteSpace:'nowrap'}}>
+                                  <span style={{color:'var(--t3)',fontWeight:600}}>{SHORT[k]}</span> {m.porOleo[k].toFixed(1)}L
+                                </span>
+                              ))}
+                              {linhas.length>1 && <span style={{fontSize:'10px',color:'var(--t3)',borderTop:'1px solid var(--bd)',marginTop:'2px',paddingTop:'1px'}}>Total {m.litrosOleo.toFixed(1)} L</span>}
+                            </div>
+                          )
+                        })() : '—'}
+                      </td>
                       <td style={{textAlign:'center',fontWeight:700,color:m.mangueira>0?'#e8822c':'var(--t3)'}}>{m.mangueira||'—'}</td>
                       <td style={{textAlign:'center',fontWeight:700,color:m.manut>0?'#a78bfa':'var(--t3)'}}>{m.manut||'—'}</td>
                       <td style={{textAlign:'center',fontWeight:700,color:m.trocaOleoFiltro>0?'#22c55e':'var(--t3)'}}>{m.trocaOleoFiltro||'—'}</td>
