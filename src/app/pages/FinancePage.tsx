@@ -363,11 +363,13 @@ export default function FinancePage({ profile, can }: Props) {
     const mesesSel = relMesesSel.slice().sort()
     const usaMeses = mesesSel.length>0
     const mesOk = (d:string) => !usaMeses || mesesSel.includes((d||'').slice(0,7))
+    // 1º dia do mês SEGUINTE ao último selecionado (p/ usar com < e cobrir meses de 28/30/31 dias)
+    const aposUltimoMes = () => { const [y,m]=mesesSel[mesesSel.length-1].split('-').map(Number); const d=new Date(y, m, 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01` }
 
     let q = supabase.from('accounts_payable').select('*').order('due_date',{ascending:true}).limit(50000)
     if (usaMeses) {
       // busca da 1ª à última data possível dos meses escolhidos; filtra em memória por mês
-      q = q.gte('due_date', mesesSel[0]+'-01').lte('due_date', mesesSel[mesesSel.length-1]+'-31')
+      q = q.gte('due_date', mesesSel[0]+'-01').lt('due_date', aposUltimoMes())
     } else {
       if (relFrom) q = q.gte('due_date', relFrom)
       if (relTo)   q = q.lte('due_date', relTo)
@@ -434,7 +436,7 @@ export default function FinancePage({ profile, can }: Props) {
     let fuelRows:any[] = []
     if (mostra008 && idsNoCusto.length>0) {
       let fq = supabase.from('fuel_records').select('record_date,machine_id,liters,total_value').not('machine_id','is',null).limit(50000)
-      if (usaMeses) { fq = fq.gte('record_date', mesesSel[0]+'-01').lte('record_date', mesesSel[mesesSel.length-1]+'-31') }
+      if (usaMeses) { fq = fq.gte('record_date', mesesSel[0]+'-01').lt('record_date', aposUltimoMes()) }
       else { if (relFrom) fq = fq.gte('record_date', relFrom); if (relTo) fq = fq.lte('record_date', relTo) }
       if (relMaquina) fq = fq.eq('machine_id', relMaquina)   // respeita filtro de máquina
       const { data: fuel } = await fq
