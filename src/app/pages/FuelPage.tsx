@@ -141,11 +141,18 @@ export default function FuelPage({ profile, can }: Props) {
 
       // ── DESCONTO NO FRETE ──────────────────────────────────────────
       // Se o abastecimento é de um VEÍCULO DE TRANSPORTADORA, o diesel
-      // abastecido abate o frete que devemos a ela: cria um pagamento de
-      // frete (frete_pagamentos) com o valor do abastecimento.
-      // Só em NOVO registro (não na edição) e quando há transportadora + valor.
-      if (!error && !editing.id && ve?.transportador_id && obj.total_value && obj.total_value > 0) {
+      // abate o frete devido: lança um pagamento de frete (frete_pagamentos).
+      // Vale tanto p/ NOVO quanto p/ EDIÇÃO — e NUNCA duplica: antes de inserir,
+      // apaga o pagamento de frete anterior desta MESMA abastecida (placa + data).
+      if (!error && ve?.transportador_id && obj.total_value && obj.total_value > 0) {
         try {
+          // remove lançamento(s) de frete anteriores desta abastecida (idempotente)
+          await supabase.from('frete_pagamentos').delete()
+            .eq('method','Diesel/Abastecimento')
+            .eq('payment_date', obj.record_date)
+            .eq('transportadora_id', ve.transportador_id)
+            .ilike('notes', `%${obj.veiculo_placa||''}%`)
+          // insere o lançamento atualizado
           await supabase.from('frete_pagamentos').insert({
             company_id: profile?.company_id||null,
             transportadora_id: ve.transportador_id,
