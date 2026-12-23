@@ -152,8 +152,10 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
     const noPeriodo = (d:string) => (!relFrom || d>=relFrom) && (!relTo || d<=relTo)
     const cargas = fretes.filter((f:any)=>f.transportadora===nome && (!cli || f.cliente===cli) && noPeriodo(f.data))
                          .sort((a:any,b:any)=>(a.data||'').localeCompare(b.data||''))
-    // pagamentos em dinheiro (frete_pagamentos)
-    const pagosDin = pagamentos.filter((p:any)=>(p.transportadora_nome||'').toUpperCase().trim()===nome && noPeriodo(p.payment_date))
+    // pagamentos em dinheiro (frete_pagamentos) — EXCETO os de abastecimento,
+    // que já vêm (com litros/placa) do fuel_records abaixo. Sem isso, o abastecimento
+    // apareceria DUAS vezes: uma sem placa/litros (daqui) e outra completa (de baixo).
+    const pagosDin = pagamentos.filter((p:any)=>(p.transportadora_nome||'').toUpperCase().trim()===nome && noPeriodo(p.payment_date) && p.method!=='Diesel/Abastecimento')
       .map((p:any)=>({ data:p.payment_date, forma:p.method||'Pagamento', valor:+p.value||0, litros:0, rl:0 }))
     // abastecimentos (fuel_records) = pagamento em diesel, com litros e R$/L
     const pagosDiesel = abastec.filter((a:any)=>a.transportadora===nome && noPeriodo(a.data))
