@@ -33,24 +33,39 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
 
   async function load() {
     setLoading(true)
-    const [s, p, fv, fm, fa, fuel] = await Promise.all([
+    const [s, p, fv, fm, fa, fuel, veic] = await Promise.all([
       supabase.from('v_saldo_frete').select('*'),
       supabase.from('frete_pagamentos').select('*').order('payment_date', { ascending: false }),
       supabase.from('sales_orders').select('sale_date,transportadora_nome,weight_tons,frete_ton,frete_total,client_name,product_name,invoice').eq('status','active').gt('frete_total',0),
       supabase.from('wood_entries').select('data_entrada,transportadora_nome,weight_tons,frete_ton,frete_total,supplier_name,invoice').gt('frete_total',0),
       supabase.from('fretes_avulsos').select('data,transportadora_nome,weight_tons,frete_total,descricao').gt('frete_total',0),
-      supabase.from('fuel_records').select('record_date,driver_name,liters,total_value,veiculo_placa').not('driver_name','is',null),
+      // abastecimentos: traz veiculo_id/placa p/ resolver a transportadora pela PLACA, não só pelo nome do motorista
+      supabase.from('fuel_records').select('record_date,driver_name,liters,total_value,veiculo_placa,veiculo_id').not('veiculo_id','is',null),
+      supabase.from('veiculos').select('id,placa,transportador_nome'),
     ])
     if (s.error) { toast.error('Execute o SQL da conta corrente de frete'); setLoading(false); return }
     setSaldos(s.data || [])
     setPagamentos(p.data || [])
-    setAbastec((fuel?.data || []).map((x:any)=>({
-      data: x.record_date,
-      transportadora: (x.driver_name||'').toUpperCase().trim(),
-      litros: +x.liters||0,
-      valor: +x.total_value||0,
-      placa: x.veiculo_placa||'',
-    })))
+    // mapa placa/veículo → transportadora do cadastro de veículos
+    const transpPorVeic:Record<string,string> = {}
+    const transpPorPlaca:Record<string,string> = {}
+    ;(veic?.data || []).forEach((v:any)=>{
+      const t = (v.transportador_nome||'').toUpperCase().trim()
+      if (v.id) transpPorVeic[v.id] = t
+      if (v.placa) transpPorPlaca[(v.placa||'').toUpperCase().trim()] = t
+    })
+    setAbastec((fuel?.data || []).map((x:any)=>{
+      // transportadora vem da PLACA/veículo (correto); se não achar, cai no nome do motorista
+      const placa = (x.veiculo_placa||'').toUpperCase().trim()
+      const transp = transpPorVeic[x.veiculo_id] || transpPorPlaca[placa] || (x.driver_name||'').toUpperCase().trim()
+      return {
+        data: x.record_date,
+        transportadora: transp,
+        litros: +x.liters||0,
+        valor: +x.total_value||0,
+        placa: x.veiculo_placa||'',
+      }
+    }))
     // Combinar fretes das duas fontes como "débitos"
     const cargas = [
       ...(fv.data||[]).map((x:any)=>({ data:x.sale_date, transportadora:(x.transportadora_nome||'').toUpperCase().trim(), tons:x.weight_tons, frete_ton:x.frete_ton, total:x.frete_total, ref:'Venda '+(x.client_name||''), cliente:(x.client_name||'').toUpperCase().trim(), origem:'venda', nf:x.invoice||'' })),
