@@ -173,15 +173,17 @@ export default function WoodPage({ profile, can }: Props) {
     (!rMot  || e.driver_id === rMot || (e.driver||'') === rMot) &&
     (!rClasse || e.wood_class === rClasse) &&
     (!rVeic || e.veiculo_id === rVeic || (e.plate||'') === rVeic))
+  // m³ da entrada: usa o volume_m3 digitado; se vazio, converte da tonelada (m³ = toneladas × 1,4)
+  const m3de = (e:any) => { const v = parseFloat(e.volume_m3)||0; return v>0 ? v : (parseFloat(e.weight_tons)||0) * 1.4 }
   const repTons = rep.reduce((s,e)=>s+(parseFloat(e.weight_tons)||0),0)
-  const repM3   = rep.reduce((s,e)=>s+(parseFloat(e.volume_m3)||0),0)
+  const repM3   = rep.reduce((s,e)=>s+m3de(e),0)
   const repVal  = rep.reduce((s,e)=>s+(parseFloat(e.total_value)||0),0)
   const byForn: Record<string,{nome:string;tons:number;m3:number;cargas:number;val:number}> = {}
   rep.forEach(e => {
     const k = e.supplier_name || '—'
     if (!byForn[k]) byForn[k] = {nome:k, tons:0, m3:0, cargas:0, val:0}
     byForn[k].tons += parseFloat(e.weight_tons)||0
-    byForn[k].m3   += parseFloat(e.volume_m3)||0
+    byForn[k].m3   += m3de(e)
     byForn[k].val  += parseFloat(e.total_value)||0
     byForn[k].cargas += 1
   })
@@ -194,7 +196,7 @@ export default function WoodPage({ profile, can }: Props) {
       const k = keyFn(e) || '—'
       if (!m[k]) m[k] = {nome:k, tons:0, m3:0, cargas:0, val:0}
       m[k].tons   += parseFloat(e.weight_tons)||0
-      m[k].m3     += parseFloat(e.volume_m3)||0
+      m[k].m3     += m3de(e)
       m[k].val    += parseFloat(e.total_value)||0
       m[k].cargas += 1
     })
@@ -244,7 +246,7 @@ export default function WoodPage({ profile, can }: Props) {
           ${linha('Motorista', e.driver || '-')}
           ${linha('Placa', e.plate || '-')}
           ${linha('Toneladas', fmtBR(e.weight_tons,3) + ' t')}
-          ${linha('Metros cubicos', e.volume_m3 ? fmtBR(e.volume_m3) + ' m3' : '-')}
+          ${linha('Metros cubicos', fmtBR(m3de(e)) + ' m3')}
           ${linha('R$ / tonelada', e.unit_value ? 'R$ ' + fmtBR(e.unit_value) : '-')}
           ${linha('Valor total', e.total_value ? 'R$ ' + fmtBR(e.total_value) : '-')}
           ${linha('Observacao', e.observation || '-')}
@@ -268,7 +270,7 @@ export default function WoodPage({ profile, can }: Props) {
       placa: e.plate||'',
       motorista: e.driver||'',
       toneladas: parseFloat(e.weight_tons)||0,
-      m3: parseFloat(e.volume_m3)||0,
+      m3: m3de(e),
       valor_rs: parseFloat(e.total_value)||0,
     }))
     exportCsv('madeira', [
@@ -533,7 +535,7 @@ export default function WoodPage({ profile, can }: Props) {
                     <span className="text-xs font-bold" style={{ color: 'var(--cy)' }}>
                       {parseFloat(e.weight_tons || 0).toFixed(3)} t
                     </span>
-                    {e.volume_m3 > 0 && <span className="text-xs" style={{ color: 'var(--t3)' }}>{parseFloat(e.volume_m3).toFixed(2)} m³</span>}
+                    <span className="text-xs" style={{ color: 'var(--t3)' }}>{m3de(e).toFixed(2)} m³</span>
                     {e.total_value > 0 && <span className="text-xs font-bold" style={{ color: 'var(--cy)' }}>R$ {parseFloat(e.total_value).toLocaleString('pt-BR',{minimumFractionDigits:2})}</span>}
                   </div>
                   <div className="font-bold text-sm">{e.supplier_name || '—'}</div>
@@ -573,7 +575,7 @@ export default function WoodPage({ profile, can }: Props) {
               ['Motorista', view.driver || '—'],
               ['Placa', view.plate || '—'],
               ['Toneladas', `${parseFloat(view.weight_tons||0).toFixed(3)} t`],
-              ['Metros cúbicos', view.volume_m3 ? `${parseFloat(view.volume_m3).toFixed(2)} m³` : '—'],
+              ['Metros cúbicos', `${m3de(view).toFixed(2)} m³`],
               ['R$ / tonelada', view.unit_value ? `R$ ${parseFloat(view.unit_value).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}` : '—'],
               ['Valor total', view.total_value ? `R$ ${parseFloat(view.total_value).toLocaleString('pt-BR',{minimumFractionDigits:2})}` : '—'],
               ['Observação', view.observation || '—'],
