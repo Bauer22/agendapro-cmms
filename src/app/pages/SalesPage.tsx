@@ -820,6 +820,7 @@ export default function SalesPage({ profile, can }: Props) {
         head: [['Data NF','NF','Peso','R$/t','Valor','Transportador','Cliente','Data Compl','NF Compl','Peso Compl','Vlr Compl','Ton Total','Valor Total']],
         body: linhas,
         foot: [['','','','','','','','','','','TOTAL', totTonGeral.toFixed(3)+' t', money(totValGeral)]],
+        showFoot:'lastPage',   // TOTAL só no rodapé da ÚLTIMA página (não repete no fim de cada página)
         theme:'grid', headStyles:{fillColor:[30,58,110],fontSize:6,textColor:[255,255,255],valign:'middle',cellPadding:{top:2.5,bottom:2.5,left:1.2,right:1.2}}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold',fontSize:7,cellPadding:{top:3,bottom:3,left:1.2,right:1.2}},
         styles:{fontSize:6.5,cellPadding:{top:2.6,bottom:2.6,left:1.2,right:1.2},valign:'middle',lineColor:[210,210,210]}, margin:{left:7,right:7},
         alternateRowStyles:{fillColor:[244,247,252]},
