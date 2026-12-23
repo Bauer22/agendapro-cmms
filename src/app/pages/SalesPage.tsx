@@ -743,7 +743,7 @@ export default function SalesPage({ profile, can }: Props) {
         ['VENDAS (NF normais)', money(repVal), [59,130,246]],
         ['NF COMPLEMENTARES', money(totComplVal), [168,85,247]],
         ['TOTAL GERAL', money(totGeralVal), [16,185,129]],
-        ['TONELADAS TOTAIS', totGeralTon.toFixed(3)+' t', [245,158,11]],
+        [totGeralTon>0?'TONELADAS TOTAIS':'METROS³ TOTAIS', totGeralTon>0 ? totGeralTon.toFixed(3)+' t' : (repM3>0?repM3.toFixed(3)+' m³':'0.000'), [245,158,11]],
       ]
       cards.forEach((c,i)=>{
         const cx = 12 + i*(cardW+3)
@@ -783,11 +783,12 @@ export default function SalesPage({ profile, can }: Props) {
       doc.text('Vendas + NF Complementares', 12, y); y += 3
 
       // UMA linha por romaneio, com venda + complementar somada
-      let totTonGeral = 0, totValGeral = 0
+      let totTonGeral = 0, totValGeral = 0, totM3Geral = 0
       const linhas:any[] = []
       ;[...rep].sort((a,b)=>(a.sale_date||'').localeCompare(b.sale_date||'')).forEach((o:any)=>{
         const tot = parseFloat(o.total_value)||0
         const ton = parseFloat(o.weight_tons)||0
+        const m3  = parseFloat(o.volume_m3)||0   // lâmina: medida em m³ (sem tonelada)
         // soma das complementares deste romaneio
         const compls = nfcPorVenda[o.id]||[]
         const tonCompl = compls.reduce((s:number,n:any)=>s+(+n.tonelada||0),0)
@@ -796,13 +797,16 @@ export default function SalesPage({ profile, can }: Props) {
         const datasCompl = compls.map((n:any)=>n.data?fmtD(n.data):'').filter(Boolean).join(', ')
         const tonTot = ton + tonCompl
         const valTot = tot + valCompl
-        totTonGeral += tonTot; totValGeral += valTot
-        const rsTon = ton>0 ? tot/ton : 0     // valor por tonelada da venda
+        totTonGeral += tonTot; totValGeral += valTot; totM3Geral += m3
+        // sem tonelada mas com m³ (lâmina) → mostra m³ e R$/m³ no lugar de peso e R$/t
+        const semTon = ton<=0 && m3>0
+        const rsTon = ton>0 ? tot/ton : 0     // valor por tonelada
+        const rsM3  = m3>0  ? tot/m3  : 0     // valor por m³
         linhas.push([
           fmtD(o.sale_date),               // Data NF
           o.invoice||'—',                  // NF
-          ton?ton.toFixed(3):'—',          // Peso
-          rsTon>0?money(rsTon):'—',        // R$/t (valor por tonelada)
+          semTon ? m3.toFixed(3)+' m³' : (ton?ton.toFixed(3):'—'),   // Peso (ou m³)
+          semTon ? (rsM3>0?money(rsM3)+'/m³':'—') : (rsTon>0?money(rsTon):'—'),  // R$/t (ou R$/m³)
           tot>0?money(tot):'—',            // Valor
           o.transportadora_nome||o.driver||'—', // Transportador
           o.client_name||'—',              // Cliente
@@ -810,7 +814,7 @@ export default function SalesPage({ profile, can }: Props) {
           nfsCompl||'—',                   // NF Compl
           tonCompl>0?tonCompl.toFixed(3):'—', // Peso Compl
           valCompl>0?money(valCompl):'—',  // Valor Compl
-          tonTot.toFixed(3),               // Ton Total
+          semTon ? m3.toFixed(3)+' m³' : tonTot.toFixed(3),   // Ton Total (ou m³)
           money(valTot),                   // Valor Total
         ])
       })
@@ -819,7 +823,7 @@ export default function SalesPage({ profile, can }: Props) {
         startY: y,
         head: [['Data NF','NF','Peso','R$/t','Valor','Transportador','Cliente','Data Compl','NF Compl','Peso Compl','Vlr Compl','Ton Total','Valor Total']],
         body: linhas,
-        foot: [['','','','','','','','','','','TOTAL', totTonGeral.toFixed(3)+' t', money(totValGeral)]],
+        foot: [['','','','','','','','','','','TOTAL', totTonGeral>0 ? totTonGeral.toFixed(3)+' t' : (totM3Geral>0?totM3Geral.toFixed(3)+' m³':'—'), money(totValGeral)]],
         showFoot:'lastPage',   // TOTAL só no rodapé da ÚLTIMA página (não repete no fim de cada página)
         theme:'grid', headStyles:{fillColor:[30,58,110],fontSize:6,textColor:[255,255,255],valign:'middle',cellPadding:{top:2.5,bottom:2.5,left:1.2,right:1.2}}, footStyles:{fillColor:[16,80,60],textColor:[255,255,255],fontStyle:'bold',fontSize:7,cellPadding:{top:3,bottom:3,left:1.2,right:1.2}},
         styles:{fontSize:6.5,cellPadding:{top:2.6,bottom:2.6,left:1.2,right:1.2},valign:'middle',lineColor:[210,210,210]}, margin:{left:7,right:7},
