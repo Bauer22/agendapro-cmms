@@ -36,7 +36,7 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
     const [s, p, fv, fm, fa, fuel, veic] = await Promise.all([
       supabase.from('v_saldo_frete').select('*'),
       supabase.from('frete_pagamentos').select('*').order('payment_date', { ascending: false }),
-      supabase.from('sales_orders').select('sale_date,transportadora_nome,weight_tons,frete_ton,frete_total,client_name,product_name,invoice').eq('status','active').gt('frete_total',0),
+      supabase.from('sales_orders').select('id,sale_date,transportadora_nome,weight_tons,frete_ton,frete_total,client_name,product_name,invoice').eq('status','active').gt('frete_total',0),
       supabase.from('wood_entries').select('data_entrada,transportadora_nome,weight_tons,frete_ton,frete_total,supplier_name,invoice').gt('frete_total',0),
       supabase.from('fretes_avulsos').select('data,transportadora_nome,weight_tons,frete_total,descricao').gt('frete_total',0),
       // abastecimentos: traz veiculo_id/placa p/ resolver a transportadora pela PLACA, não só pelo nome do motorista
@@ -66,9 +66,23 @@ export default function FretePage({ profile }: { profile: UserProfile }) {
         placa: x.veiculo_placa||'',
       }
     }))
+    // NF complementares das vendas listadas — somam tonelada à carga e recalculam o frete
+    const idsVenda = (fv.data||[]).map((x:any)=>x.id).filter(Boolean)
+    const tonComplPorVenda:Record<string,number> = {}
+    if (idsVenda.length>0) {
+      const { data: nfc } = await supabase.from('nf_complementar').select('sale_id,tonelada').in('sale_id', idsVenda).limit(50000)
+      ;(nfc||[]).forEach((n:any)=>{ tonComplPorVenda[n.sale_id] = (tonComplPorVenda[n.sale_id]||0) + (Number(n.tonelada)||0) })
+    }
     // Combinar fretes das duas fontes como "débitos"
     const cargas = [
-      ...(fv.data||[]).map((x:any)=>({ data:x.sale_date, transportadora:(x.transportadora_nome||'').toUpperCase().trim(), tons:x.weight_tons, frete_ton:x.frete_ton, total:x.frete_total, ref:'Venda '+(x.client_name||''), cliente:(x.client_name||'').toUpperCase().trim(), origem:'venda', nf:x.invoice||'' })),
+      ...(fv.data||[]).map((x:any)=>{
+        const tonCompl = tonComplPorVenda[x.id]||0
+        const tonTotal = (Number(x.weight_tons)||0) + tonCompl   // tonelada venda + complementar
+        const frTon = Number(x.frete_ton)||0
+        // frete sobre a tonelada TOTAL quando há frete_ton; senão mantém o frete_total gravado
+        const freteTotal = frTon>0 ? +(frTon * tonTotal).toFixed(2) : (Number(x.frete_total)||0)
+        return { data:x.sale_date, transportadora:(x.transportadora_nome||'').toUpperCase().trim(), tons:tonTotal, frete_ton:frTon, total:freteTotal, ref:'Venda '+(x.client_name||'')+(tonCompl>0?' (+compl)':''), cliente:(x.client_name||'').toUpperCase().trim(), origem:'venda', nf:x.invoice||'' }
+      }),
       ...(fm.data||[]).map((x:any)=>({ data:x.data_entrada, transportadora:(x.transportadora_nome||'').toUpperCase().trim(), tons:x.weight_tons, frete_ton:x.frete_ton, total:x.frete_total, ref:'Madeira '+(x.supplier_name||''), cliente:(x.supplier_name||'').toUpperCase().trim(), origem:'madeira', nf:x.invoice||'' })),
       ...(fa.data||[]).map((x:any)=>({ data:x.data, transportadora:(x.transportadora_nome||'').toUpperCase().trim(), tons:x.weight_tons||0, frete_ton:0, total:x.frete_total, ref:'Avulso'+(x.descricao?' · '+x.descricao:''), cliente:'', origem:'avulso', nf:'' })),
     ]
